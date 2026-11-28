@@ -2,6 +2,7 @@ use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -13,7 +14,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 use super::{Cmd, Exit};
 use crate::log;
-use crate::protocol::{Ack, Request, Toggled};
+use crate::protocol::{Ack, Request, Status, Toggled};
 
 /// The pause after `accept` fails for lack of resources, before the next try.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
@@ -138,6 +139,19 @@ fn is_disconnect(e: &anyhow::Error) -> bool {
         })
 }
 
+/// A status as one JSON line, encoded once and shared by every subscriber.
+pub fn encode_line(status: &Status) -> Result<Arc<str>> {
+    let mut line = serde_json::to_string(status).context("failed to encode status")?;
+    line.push('\n');
+    Ok(line.into())
+}
+
+async fn write_line(w: &mut OwnedWriteHalf, line: &str) -> Result<()> {
+    w.write_all(line.as_bytes())
+        .await
+        .context("failed to write status")
+}
+
 async fn write_json(w: &mut OwnedWriteHalf, value: &impl Serialize) -> Result<()> {
     let mut line = serde_json::to_string(value).context("failed to encode reply")?;
     line.push('\n');
@@ -162,11 +176,11 @@ async fn serve(stream: UnixStream, tx: mpsc::Sender<Cmd>) -> Result<()> {
             Request::Subscribe => {
                 let (reply, rx) = oneshot::channel();
                 send(&tx, Cmd::Subscribe(reply)).await?;
-                let (status, mut updates) = rx.await.context("daemon dropped subscribe request")?;
-                write_json(&mut w, &status).await?;
+                let (first, mut updates) = rx.await.context("daemon dropped subscribe request")?;
+                write_line(&mut w, &first).await?;
                 loop {
                     match updates.recv().await {
-                        Ok(status) => write_json(&mut w, &status).await?,
+                        Ok(line) => write_line(&mut w, &line).await?,
                         // A slow reader only needs the latest state, which the next send carries.
                         Err(broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(broadcast::error::RecvError::Closed) => return Ok(()),
@@ -314,6 +328,22 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_status_encodes_as_one_json_line() {
+        let status = crate::protocol::Status {
+            now_ms: 7,
+            sidebar: true,
+            panes: Vec::new(),
+            windows: Vec::new(),
+            collapsed: vec!["dev".into()],
+        };
+        let line = encode_line(&status).unwrap();
+        assert!(line.ends_with('\n'), "{line:?}");
+        assert_eq!(line.matches('\n').count(), 1, "{line:?}");
+        let back: crate::protocol::Status = serde_json::from_str(&line).unwrap();
+        assert_eq!(back, status);
     }
 
     #[test]

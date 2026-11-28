@@ -13,6 +13,7 @@ pub mod width;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -49,7 +50,8 @@ const COLLAPSED: &str = "@simul-collapsed";
 pub enum Cmd {
     Hook(Envelope),
     List(oneshot::Sender<Status>),
-    Subscribe(oneshot::Sender<(Status, broadcast::Receiver<Status>)>),
+    /// Replies with the status as an encoded line, and the encoded lines to come.
+    Subscribe(oneshot::Sender<(Arc<str>, broadcast::Receiver<Arc<str>>)>),
     Refresh,
     /// The control client attached under this name; hooks reach the daemon through it.
     ControlClient(String),
@@ -133,7 +135,8 @@ struct Daemon {
     /// The control client has no pane subscription, so each tick looks at panes itself.
     poll_panes: bool,
     tx: mpsc::Sender<Cmd>,
-    updates: broadcast::Sender<Status>,
+    /// Statuses as encoded lines, so each is encoded once however many sidebars read it.
+    updates: broadcast::Sender<Arc<str>>,
     /// The status last sent to subscribers; one a sidebar would draw the same isn't sent.
     published: Option<Status>,
     reconcile_pending: bool,
@@ -367,10 +370,14 @@ impl Daemon {
                 // The requester may have hung up; there is no one to tell.
                 let _ = reply.send(self.status());
             }
-            Cmd::Subscribe(reply) => {
-                // As for List: a requester that hung up needs no reply.
-                let _ = reply.send((self.status(), self.updates.subscribe()));
-            }
+            Cmd::Subscribe(reply) => match server::encode_line(&self.status()) {
+                Ok(line) => {
+                    // As for List: a requester that hung up needs no reply.
+                    let _ = reply.send((line, self.updates.subscribe()));
+                }
+                // Dropping `reply` tells the requester its subscribe failed.
+                Err(e) => log!("{e:#}"),
+            },
             Cmd::Refresh => self.schedule_reconcile(),
             // Runs show only in sidebars. While they are hidden, a change waits for the next
             // hidden check, and that check still finds a finish by its end mark.
@@ -499,9 +506,16 @@ impl Daemon {
         {
             return;
         }
-        self.published = Some(status.clone());
+        let line = match server::encode_line(&status) {
+            Ok(line) => line,
+            Err(e) => {
+                log!("{e:#}");
+                return;
+            }
+        };
+        self.published = Some(status);
         // Fails only when the last subscriber left since the count above; nobody to tell.
-        let _ = self.updates.send(status);
+        let _ = self.updates.send(line);
     }
 
     fn on_hook(&mut self, env: Envelope) {
