@@ -205,6 +205,9 @@ blocked_threshold_ms = 1500  # quiet time before a busy pane's screen is checked
 [sidebar]
 hide_status = true  # hide the session and windows from tmux's status line while the sidebar is shown
 
+[git]
+untracked = true  # count untracked files (?); false skips that search, the slow part of git status in a large repo
+
 [notify]
 enabled = true   # tmux status-line messages
 dedupe_secs = 10

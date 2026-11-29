@@ -4,6 +4,10 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- `[git] untracked = false` stops the daemon from looking for untracked files when it reads a folder's git status. That search walks the whole tree and is the slow part of `git status` in a large repo. The sidebar then never shows the `?` marker.
+
 ## [1.1.1] - 2026-11-27
 
 ### Changed

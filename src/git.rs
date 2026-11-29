@@ -4,8 +4,9 @@ use anyhow::{Context, Result};
 
 use crate::protocol::GitStatus;
 
-/// The repo state in `cwd`, or `None` outside a repo.
-pub async fn status(cwd: &str) -> Result<Option<GitStatus>> {
+/// The repo state in `cwd`, or `None` outside a repo. Without `untracked`, git skips the
+/// search for untracked files, the slow part in a large tree, and reports none.
+pub async fn status(cwd: &str, untracked: bool) -> Result<Option<GitStatus>> {
     // A pane outside any repo is read every few seconds while the sidebar shows it; a few
     // stats answer that without a git process. `GIT_DIR` can make any directory a repo.
     if std::env::var_os("GIT_DIR").is_none() {
@@ -22,6 +23,7 @@ pub async fn status(cwd: &str) -> Result<Option<GitStatus>> {
         // Like starship: never take index.lock away from the user's own git commands.
         .args(["--no-optional-locks", "-C", cwd, "status"])
         .args(["--porcelain=v2", "--branch", "--show-stash"])
+        .args((!untracked).then_some("--untracked-files=no"))
         .stderr(std::process::Stdio::null())
         .output()
         .await
@@ -189,12 +191,15 @@ u UU N... 100644 100644 100644 100644 a b c conflict.rs
     async fn reads_a_real_repo() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_str().unwrap();
-        assert_eq!(status(path).await.unwrap(), None, "not a repo");
+        assert_eq!(status(path, true).await.unwrap(), None, "not a repo");
         git(dir.path(), &["init", "-q", "-b", "trunk"]);
         git(dir.path(), &["commit", "-q", "--allow-empty", "-m", "init"]);
         std::fs::write(dir.path().join("new.txt"), "x").unwrap();
-        let s = status(path).await.unwrap().unwrap();
+        let s = status(path, true).await.unwrap().unwrap();
         assert_eq!(s.branch.as_deref(), Some("trunk"));
         assert_eq!(s.untracked, 1);
+        let s = status(path, false).await.unwrap().unwrap();
+        assert_eq!(s.branch.as_deref(), Some("trunk"));
+        assert_eq!(s.untracked, 0, "untracked files are not looked for");
     }
 }

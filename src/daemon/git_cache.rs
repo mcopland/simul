@@ -120,8 +120,9 @@ impl Daemon {
             return;
         }
         let tx = self.tx.clone();
+        let untracked = self.opts.config.git.untracked;
         tokio::spawn(async move {
-            let status = match crate::git::status(&cwd).await {
+            let status = match crate::git::status(&cwd, untracked).await {
                 Ok(s) => s,
                 Err(e) => {
                     log!("{e:#}");

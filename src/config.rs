@@ -11,6 +11,7 @@ pub struct Config {
     /// How long a busy pane may go without a hook event before its screen is checked.
     pub blocked_threshold_ms: u64,
     pub sidebar: SidebarConfig,
+    pub git: GitConfig,
     pub notify: NotifyConfig,
     pub kiro: KiroConfig,
     pub panes: PanesConfig,
@@ -22,6 +23,20 @@ pub struct SidebarConfig {
     /// Hide the session and windows from tmux's first status line, keeping status-right,
     /// while the sidebar is shown.
     pub hide_status: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GitConfig {
+    /// Count untracked files. Finding them walks the whole tree, the slow part of
+    /// `git status` in a large repo.
+    pub untracked: bool,
+}
+
+impl Default for GitConfig {
+    fn default() -> GitConfig {
+        GitConfig { untracked: true }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -77,6 +92,7 @@ impl Default for Config {
         Config {
             blocked_threshold_ms: 1500,
             sidebar: SidebarConfig::default(),
+            git: GitConfig::default(),
             notify: NotifyConfig::default(),
             kiro: KiroConfig::default(),
             panes: PanesConfig::default(),
@@ -181,6 +197,7 @@ mod tests {
         assert!(!cfg.notify.desktop, "system notifications are opt-in");
         assert!(!cfg.notify.bell, "the terminal bell is opt-in");
         assert_eq!(cfg.blocked_threshold_ms, 1500);
+        assert!(cfg.git.untracked, "untracked files count by default");
         assert!(cfg.kiro.approval_patterns.is_empty());
         for name in ["hx", "nvim", "less", "ssh"] {
             assert!(cfg.panes.interactive.iter().any(|n| n == name), "{name}");
@@ -195,6 +212,14 @@ mod tests {
         assert_eq!(load_from(&path).unwrap().panes.git_refresh_secs, 60);
         std::fs::write(&path, "[panes]\ngit_refresh_secs = 2\n").unwrap();
         assert_eq!(load_from(&path).unwrap().panes.git_refresh_secs, 2);
+    }
+
+    #[test]
+    fn git_untracked_can_be_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[git]\nuntracked = false\n").unwrap();
+        assert!(!load_from(&path).unwrap().git.untracked);
     }
 
     #[test]
@@ -274,6 +299,7 @@ mod tests {
         let text = "blocked_threshold_ms = 1\n\
                     [sidebar]\nhide_status = false\nwidth = 30\n\
                     [notify]\nenabled = true\ndedupe_secs = 1\ndesktop = true\nbell = true\n\
+                    [git]\nuntracked = false\n\
                     [kiro]\napproval_patterns = [\"x\"]\n\
                     [panes]\ninteractive = [\"k9s\"]\nhidden_check_secs = 3\n";
         std::fs::write(&path, text).unwrap();
