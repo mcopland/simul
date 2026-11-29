@@ -17,12 +17,20 @@ const HOOKS: [(&str, Poke); 5] = [
     ("pane-command-finished", Poke::Command),
 ];
 
+/// The hooks to set: without run tracking, a shell's command marks have no one to tell.
+/// Removal still covers all of `HOOKS`, which an earlier daemon may have set.
+fn installed(runs: bool) -> impl Iterator<Item = (&'static str, Poke)> {
+    HOOKS
+        .into_iter()
+        .filter(move |(_, poke)| runs || *poke != Poke::Command)
+}
+
 impl Daemon {
     /// tmux sends no control-mode notification for terminal focus, nor `%layout-change` for
     /// windows outside the control client's session, so hooks poke the daemon. They name the
     /// control client, so they are set again each time it attaches.
     pub(super) async fn install_tmux_hooks(&mut self) {
-        for (hook, poke) in HOOKS {
+        for (hook, poke) in installed(self.opts.config.panes.runs) {
             let name = format!("{hook}[{HOOK_INDEX}]");
             let Some(run) = self.hook_command(poke) else {
                 return;
@@ -126,6 +134,16 @@ fn hook_body(client: &str, what: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_hooks_are_set_only_with_runs() {
+        let names = |runs| installed(runs).map(|(h, _)| h).collect::<Vec<_>>();
+        assert_eq!(names(true).len(), HOOKS.len());
+        assert_eq!(
+            names(false),
+            ["pane-focus-in", "pane-focus-out", "client-resized"]
+        );
+    }
 
     #[test]
     fn a_hook_messages_the_control_client() {

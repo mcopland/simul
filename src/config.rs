@@ -71,6 +71,9 @@ pub struct PanesConfig {
     /// changed it, such as an edit from outside tmux. Agent turns and commands that end in a
     /// pane read it at once.
     pub git_refresh_secs: u64,
+    /// Track what plain panes' commands are doing (▶ ■ ✓ ✗ ▷). Off, the daemon reads no
+    /// pane processes while the sidebar is hidden and sets no pane-command hooks.
+    pub runs: bool,
 }
 
 impl Default for PanesConfig {
@@ -83,6 +86,7 @@ impl Default for PanesConfig {
             interactive: names.into_iter().map(str::to_owned).collect(),
             hidden_check_secs: 10,
             git_refresh_secs: 60,
+            runs: true,
         }
     }
 }
@@ -198,6 +202,7 @@ mod tests {
         assert!(!cfg.notify.bell, "the terminal bell is opt-in");
         assert_eq!(cfg.blocked_threshold_ms, 1500);
         assert!(cfg.git.untracked, "untracked files count by default");
+        assert!(cfg.panes.runs, "plain panes are tracked by default");
         assert!(cfg.kiro.approval_patterns.is_empty());
         for name in ["hx", "nvim", "less", "ssh"] {
             assert!(cfg.panes.interactive.iter().any(|n| n == name), "{name}");
@@ -301,7 +306,7 @@ mod tests {
                     [notify]\nenabled = true\ndedupe_secs = 1\ndesktop = true\nbell = true\n\
                     [git]\nuntracked = false\n\
                     [kiro]\napproval_patterns = [\"x\"]\n\
-                    [panes]\ninteractive = [\"k9s\"]\nhidden_check_secs = 3\n";
+                    [panes]\ninteractive = [\"k9s\"]\nhidden_check_secs = 3\nruns = false\n";
         std::fs::write(&path, text).unwrap();
         let (_, unknown) = load_checked_from(&path).unwrap();
         assert!(unknown.is_empty(), "{unknown:?}");

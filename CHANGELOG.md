@@ -7,6 +7,7 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 ### Added
 
 - `[git] untracked = false` stops the daemon from looking for untracked files when it reads a folder's git status. That search walks the whole tree and is the slow part of `git status` in a large repo. The sidebar then never shows the `?` marker.
+- `[panes] runs = false` turns off the `▶`, `■`, `✓`, `✗`, and `▷` marks on plain panes. The daemon then reads no pane processes while the sidebar is hidden and sets no tmux hooks for shells' OSC 133 command marks.
 
 ## [1.1.1] - 2026-11-27
 

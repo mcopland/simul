@@ -220,6 +220,7 @@ approval_patterns = []  # extra text that marks Kiro's approval prompt on screen
 [panes]
 hidden_check_secs = 10  # the most often panes' processes are read after a change while the sidebar is hidden
 git_refresh_secs = 60   # how often a shown pane's git status is reread when nothing in tmux changed it
+runs = true             # show what plain panes' commands are doing (▶ ■ ✓ ✗ ▷); false reads no pane processes while the sidebar is hidden
 # commands shown as ▷, not ▶; a list here replaces the default
 interactive = ["vi", "vim", "nvim", "hx", "helix", "emacs", "nano", "micro", "kak", "less", "more", "man", "ssh", "mosh", "htop", "btop", "top", "watch", "lazygit", "tig"]
 ```

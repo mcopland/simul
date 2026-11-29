@@ -381,6 +381,7 @@ impl Daemon {
             Cmd::Refresh => self.schedule_reconcile(),
             // Runs show only in sidebars. While they are hidden, a change waits for the next
             // hidden check, and that check still finds a finish by its end mark.
+            Cmd::ShellCommand if !self.opts.config.panes.runs => {}
             Cmd::ShellCommand | Cmd::PanesChanged => self.on_panes_changed(),
             Cmd::SubscriptionFailed => self.poll_panes = true,
             Cmd::ControlClient(name) => {
@@ -406,7 +407,10 @@ impl Daemon {
             Cmd::Tick => {
                 self.read_live().await;
                 self.scrape().await;
-                if self.poll_panes || self.runs.settle_at().is_some_and(|at| now_ms() >= at) {
+                let runs = self.opts.config.panes.runs;
+                if self.poll_panes
+                    || (runs && self.runs.settle_at().is_some_and(|at| now_ms() >= at))
+                {
                     self.on_panes_changed();
                 }
                 // While the sidebar is shown, tmux's subscription reports the pane changes it
@@ -417,7 +421,7 @@ impl Daemon {
                 if self.sidebar.on {
                     // Reconciles no longer come every second; shown folders still go stale.
                     self.refresh_git();
-                } else if self.runs.hidden_due(Instant::now(), every) {
+                } else if runs && self.runs.hidden_due(Instant::now(), every) {
                     self.poll_runs().await;
                 }
             }
@@ -623,7 +627,7 @@ impl Daemon {
     fn on_panes_changed(&mut self) {
         if self.sidebar.on {
             self.schedule_reconcile();
-        } else {
+        } else if self.opts.config.panes.runs {
             self.runs.note_change();
         }
     }
@@ -710,6 +714,9 @@ impl Daemon {
     /// Reads what each plain pane's foreground process is doing in the current snapshot.
     /// It skips panes with a tracked agent and panes whose process is an agent.
     fn apply_runs(&mut self, now: u64) {
+        if !self.opts.config.panes.runs {
+            return;
+        }
         self.runs.mark_checked(Instant::now());
         let store = &self.store;
         let ended = self.runs.update(

@@ -206,6 +206,30 @@ fn a_pane_started_with_a_long_command_shows_it_running() {
 }
 
 #[test]
+fn runs_off_tracks_no_plain_pane_and_sets_no_command_hooks() {
+    let mut h = Harness::with_config("blocked_threshold_ms = 100\n[panes]\nruns = false\n");
+    h.start_daemon();
+    let out = h.simul().arg("toggle").output().unwrap();
+    assert!(out.status.success(), "toggle: {out:?}");
+    h.wait_run(&h.first_pane(), None);
+    eventually("the daemon's focus hook", || {
+        h.tmux(&["show-hooks", "-g", "pane-focus-in"])
+            .contains("display-message -c ")
+    });
+    for hook in ["pane-command-started", "pane-command-finished"] {
+        let set = h.tmux(&["show-hooks", "-g", hook]);
+        assert!(!set.contains("display-message -c "), "{hook}: {set}");
+    }
+    let pane = h.new_pane("sleep 600");
+    h.wait_run(&pane, None);
+    // Past the second a new pane settles, when a tracked run would show.
+    let ran = poll(Duration::from_millis(3000), || {
+        h.run_of(&pane).is_some_and(|r| !r.is_null())
+    });
+    assert!(!ran, "a run with runs off: {:?}", h.run_of(&pane));
+}
+
+#[test]
 fn a_shells_osc_133_marks_say_how_a_command_ended() {
     let mut h = Harness::new();
     h.start_daemon();
