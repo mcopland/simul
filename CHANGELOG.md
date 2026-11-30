@@ -8,6 +8,10 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 - `[sidebar] agent_line` and `pane_line` set the text of agent and plain-pane rows, such as `"{branch} {model} {age}"`. The fields are `place`, `branch`, `git`, `path`, `agent`, `model`, `effort`, `command`, and `age`. The defaults, `"{place} {age}"`, keep today's rows. An unknown field stops the config from loading, and the error names the field and key. Without `{age}`, sidebars no longer redraw to tick ages.
 
+### Changed
+
+- The daemon reads only what the row formats show. Without a `{place}`, `{branch}`, or `{git}` field it runs no `git status`, and without `{model}` or `{effort}` it reads no transcripts. The default rows show no model, so by default `simul ls` shows the model an agent started with and no longer follows a `/model` switch; add `{model}` to `agent_line` to bring that back.
+
 - `[git] untracked = false` stops the daemon from looking for untracked files when it reads a folder's git status. That search walks the whole tree and is the slow part of `git status` in a large repo. The sidebar then never shows the `?` marker.
 - `[panes] runs = false` turns off the `▶`, `■`, `✓`, `✗`, and `▷` marks on plain panes. The daemon then reads no pane processes while the sidebar is hidden and sets no tmux hooks for shells' OSC 133 command marks.
 

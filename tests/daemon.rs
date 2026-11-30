@@ -356,8 +356,42 @@ fn recovered_panes_get_their_branch() {
 }
 
 #[test]
+fn rows_without_git_fields_read_no_git_status() {
+    let mut h = Harness::with_config(
+        "blocked_threshold_ms = 100\n[sidebar]\nagent_line = \"{agent} {age}\"\npane_line = \"{path}\"\n",
+    );
+    let repo = h.dir.path().join("repo");
+    common::git_repo(&repo, "feat/scan");
+    let pane = h.fake_claude_pane_in("done", &repo);
+    let (cmd, calls) = h.simul_counting("git");
+    h.start_daemon_with(cmd, &[]);
+    eventually("the recovered pane", || {
+        h.ls().iter().any(|r| r["pane"] == pane.as_str())
+    });
+    h.hook_fixture(&pane, "Stop", "Stop");
+    let read = || {
+        std::fs::read_to_string(&calls)
+            .unwrap_or_default()
+            .contains("status")
+    };
+    assert!(
+        !poll(Duration::from_secs(2), read),
+        "git with no git field shown:\n{}",
+        std::fs::read_to_string(&calls).unwrap_or_default()
+    );
+    let rec = h.ls().into_iter().find(|r| r["pane"] == pane.as_str());
+    assert_eq!(
+        rec.map(|r| r["branch"].clone()),
+        Some(serde_json::Value::Null)
+    );
+}
+
+#[test]
 fn model_and_effort_come_from_the_transcript_after_each_turn() {
-    let mut h = Harness::new();
+    // Transcripts are read only while a row shows the model or effort.
+    let mut h = Harness::with_config(
+        "blocked_threshold_ms = 100\n[sidebar]\nagent_line = \"{place} {model} {age}\"\n",
+    );
     h.start_daemon();
     let pane = h.first_pane();
     let transcript = h.dir.path().join("t.jsonl");

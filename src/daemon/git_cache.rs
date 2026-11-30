@@ -99,6 +99,9 @@ impl Daemon {
     /// until used, and while the sidebar shows them, every pane's directory once it is
     /// `git_refresh_secs` old. Events read a directory sooner; see `fetch_git`'s callers.
     pub(super) fn refresh_git(&mut self) {
+        if !self.formats.shows_git() {
+            return;
+        }
         let agents: HashSet<String> = self.store.cwds().map(str::to_owned).collect();
         let panes: HashSet<String> = if self.sidebar.on {
             self.windows
@@ -116,7 +119,7 @@ impl Daemon {
     }
 
     pub(super) fn fetch_git(&mut self, cwd: String) {
-        if !self.git.start(&cwd) {
+        if !self.formats.shows_git() || !self.git.start(&cwd) {
             return;
         }
         let tx = self.tx.clone();

@@ -24,6 +24,7 @@ use crate::claude_sessions;
 use crate::config::Config;
 use crate::hook::AgentEvent;
 use crate::kiro_sessions;
+use crate::line_format::Formats;
 use crate::log;
 use crate::protocol::{Agent, Envelope, GitStatus, Identity, Status, WindowInfo, now_ms};
 use crate::tmux::{self, Snapshot, Tmux};
@@ -147,6 +148,8 @@ struct Daemon {
     turn_inflight: HashSet<String>,
     live: LiveFiles,
     updater: Updater,
+    /// What the rows show, which decides whether git and transcripts are read at all.
+    formats: Formats,
 }
 
 pub async fn run(opts: Options) -> Result<()> {
@@ -185,6 +188,17 @@ pub async fn run(opts: Options) -> Result<()> {
             }
         });
 
+    // The config was checked when loaded; this only guards against a caller that skipped it.
+    let formats = opts.config.sidebar.rows.formats().unwrap_or_else(|e| {
+        log!("{e:#}; reading as for the default rows");
+        Formats::default()
+    });
+    if !formats.shows_git() {
+        log!("no row shows place, branch, or git: not reading git status");
+    }
+    if !formats.shows_model() {
+        log!("no row shows model or effort: not reading transcripts");
+    }
     let (updates, _) = broadcast::channel(64);
     let mut d = Daemon {
         opts,
@@ -209,6 +223,7 @@ pub async fn run(opts: Options) -> Result<()> {
             kiro_sessions::sessions_dir(crate::paths::env_var),
         ),
         updater: Updater::new(plugin, env!("CARGO_PKG_VERSION")),
+        formats,
     };
     d.reconcile().await;
     if let Some(version) = d.opts.restarted_for.clone()
@@ -601,7 +616,7 @@ impl Daemon {
 
     /// Reads the model and effort of the pane's last reply, which tracks `/model` switches.
     fn read_turn(&mut self, pane: String, transcript: String) {
-        if !self.turn_inflight.insert(pane.clone()) {
+        if !self.formats.shows_model() || !self.turn_inflight.insert(pane.clone()) {
             return;
         }
         let tx = self.tx.clone();

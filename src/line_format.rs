@@ -136,6 +136,18 @@ impl Formats {
     pub fn uses(&self, field: Field) -> bool {
         self.agent.uses(field) || self.pane.uses(field)
     }
+
+    /// Whether a row shows what `git status` reads; if not, the daemon doesn't run it.
+    pub fn shows_git(&self) -> bool {
+        [Field::Place, Field::Branch, Field::Git]
+            .into_iter()
+            .any(|f| self.uses(f))
+    }
+
+    /// Whether a row shows what transcripts give; if not, the daemon doesn't read them.
+    pub fn shows_model(&self) -> bool {
+        self.uses(Field::Model) || self.uses(Field::Effort)
+    }
 }
 
 /// `{place} {age}`, each row's text before line formats existed.
@@ -225,6 +237,23 @@ mod tests {
         }
         let f = LineFormat::parse("{place} {age}").unwrap();
         assert!(!f.uses(Field::Model));
+    }
+
+    #[test]
+    fn formats_say_whether_git_and_the_model_are_shown() {
+        let formats = |agent: &str, pane: &str| Formats {
+            agent: LineFormat::parse(agent).unwrap(),
+            pane: LineFormat::parse(pane).unwrap(),
+        };
+        let d = Formats::default();
+        assert!(d.shows_git() && !d.shows_model());
+        let f = formats("{agent} {age}", "{path} {command}");
+        assert!(!f.shows_git() && !f.shows_model());
+        for git in ["{place}", "{branch}", "{git}"] {
+            assert!(formats("{agent}", git).shows_git(), "{git}");
+        }
+        assert!(formats("{effort}", "{path}").shows_model());
+        assert!(formats("{model}", "{path}").shows_model());
     }
 
     #[test]
