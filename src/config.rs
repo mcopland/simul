@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::paths::env_var;
+use crate::protocol::RowFormats;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
@@ -23,6 +24,9 @@ pub struct SidebarConfig {
     /// Hide the session and windows from tmux's first status line, keeping status-right,
     /// while the sidebar is shown.
     pub hide_status: bool,
+    /// `agent_line` and `pane_line`, at the top level of `[sidebar]`.
+    #[serde(flatten)]
+    pub rows: RowFormats,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -106,7 +110,10 @@ impl Default for Config {
 
 impl Default for SidebarConfig {
     fn default() -> SidebarConfig {
-        SidebarConfig { hide_status: true }
+        SidebarConfig {
+            hide_status: true,
+            rows: RowFormats::default(),
+        }
     }
 }
 
@@ -150,6 +157,11 @@ pub fn load_checked_from(path: &Path) -> Result<(Config, Vec<String>)> {
     };
     let config: Config =
         toml::from_str(&text).with_context(|| format!("invalid config: {}", path.display()))?;
+    config
+        .sidebar
+        .rows
+        .formats()
+        .with_context(|| format!("invalid config: {}", path.display()))?;
     let given: toml::Table =
         toml::from_str(&text).with_context(|| format!("invalid config: {}", path.display()))?;
     let known =
@@ -197,6 +209,12 @@ mod tests {
         let cfg = load_from(&dir.path().join("nope.toml")).unwrap();
         assert_eq!(cfg, Config::default());
         assert!(cfg.sidebar.hide_status);
+        assert_eq!(cfg.sidebar.rows.agent_line, "{place} {age}");
+        assert_eq!(cfg.sidebar.rows.pane_line, "{place} {age}");
+        assert_eq!(
+            cfg.sidebar.rows.formats().unwrap(),
+            crate::line_format::Formats::default()
+        );
         assert_eq!(cfg.notify.dedupe_secs, 10);
         assert!(!cfg.notify.desktop, "system notifications are opt-in");
         assert!(!cfg.notify.bell, "the terminal bell is opt-in");
@@ -303,6 +321,7 @@ mod tests {
         let path = dir.path().join("config.toml");
         let text = "blocked_threshold_ms = 1\n\
                     [sidebar]\nhide_status = false\nwidth = 30\n\
+                    agent_line = \"{agent}\"\npane_line = \"{path}\"\n\
                     [notify]\nenabled = true\ndedupe_secs = 1\ndesktop = true\nbell = true\n\
                     [git]\nuntracked = false\n\
                     [kiro]\napproval_patterns = [\"x\"]\n\
@@ -312,6 +331,25 @@ mod tests {
         assert!(unknown.is_empty(), "{unknown:?}");
         let (_, unknown) = load_checked_from(&dir.path().join("none.toml")).unwrap();
         assert!(unknown.is_empty());
+    }
+
+    #[test]
+    fn line_formats_parse_and_a_bad_one_names_its_key() {
+        use crate::line_format::Field;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[sidebar]\nagent_line = \"{agent} {model} {age}\"\n").unwrap();
+        let formats = load_from(&path).unwrap().sidebar.rows.formats().unwrap();
+        assert!(formats.agent.uses(Field::Model));
+        assert!(
+            formats.pane.uses(Field::Place),
+            "pane_line keeps its default"
+        );
+        std::fs::write(&path, "[sidebar]\npane_line = \"{plce}\"\n").unwrap();
+        let err = format!("{:#}", load_from(&path).unwrap_err());
+        assert!(err.contains("sidebar.pane_line"), "{err}");
+        assert!(err.contains("plce"), "{err}");
+        assert!(err.contains("config.toml"), "{err}");
     }
 
     #[test]

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::line_format::{DEFAULT_LINE, Formats, LineFormat};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
@@ -255,6 +257,43 @@ pub struct Status {
     /// Sessions folded in the sidebar, by name; absent from daemons before 0.5.
     #[serde(default)]
     pub collapsed: Vec<String>,
+    /// The daemon's row templates, so sidebars draw what the daemon reads; absent from
+    /// daemons before 1.2, whose rows are the defaults.
+    #[serde(default)]
+    pub rows: RowFormats,
+}
+
+/// The `[sidebar]` row templates (see `line_format`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RowFormats {
+    /// The text of an agent's row. Leaving out every git field, or both model and effort,
+    /// also stops the daemon from reading them.
+    pub agent_line: String,
+    /// The text of a plain pane's row.
+    pub pane_line: String,
+}
+
+impl Default for RowFormats {
+    fn default() -> RowFormats {
+        RowFormats {
+            agent_line: DEFAULT_LINE.to_owned(),
+            pane_line: DEFAULT_LINE.to_owned(),
+        }
+    }
+}
+
+impl RowFormats {
+    pub fn formats(&self) -> anyhow::Result<Formats> {
+        use anyhow::Context;
+        let parse = |key: &str, template: &str| {
+            LineFormat::parse(template).with_context(|| format!("invalid sidebar.{key}"))
+        };
+        Ok(Formats {
+            agent: parse("agent_line", &self.agent_line)?,
+            pane: parse("pane_line", &self.pane_line)?,
+        })
+    }
 }
 
 impl Status {
@@ -267,8 +306,10 @@ impl Status {
             panes,
             windows,
             collapsed,
+            rows,
         } = self;
-        *sidebar == other.sidebar
+        *rows == other.rows
+            && *sidebar == other.sidebar
             && panes.len() == other.panes.len()
             && panes.iter().zip(&other.panes).all(|(a, b)| a.draws_same(b))
             && *windows == other.windows
@@ -440,8 +481,17 @@ mod tests {
             r#"{"id":"%4","command":"zsh","active":false,"cwd":"/x","#,
             r#""git":{"branch":null,"ahead":0,"behind":0,"conflicted":0,"staged":0,"#,
             r#""deleted":0,"modified":0,"untracked":0,"stashed":0},"run":null}]}],"#,
-            r#""collapsed":["other"]}"#,
+            r#""collapsed":["other"],"#,
+            r#""rows":{"agent_line":"{branch} {age}","pane_line":"{place} {age}"}}"#,
         ));
+    }
+
+    #[test]
+    fn a_status_without_rows_draws_the_default_rows() {
+        let s: Status =
+            serde_json::from_value(json!({"now_ms": 1, "sidebar": false, "panes": []})).unwrap();
+        assert_eq!(s.rows, RowFormats::default());
+        assert_eq!(s.rows.agent_line, "{place} {age}");
     }
 
     #[test]
@@ -476,6 +526,7 @@ mod tests {
             panes: vec![rec],
             windows: Vec::new(),
             collapsed: Vec::new(),
+            rows: Default::default(),
         };
         let a = PaneRecord::new("%1", Agent::Claude, State::Working, 10);
         let mut b = a.clone();

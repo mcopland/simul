@@ -204,6 +204,8 @@ blocked_threshold_ms = 1500  # quiet time before a busy pane's screen is checked
 
 [sidebar]
 hide_status = true  # hide the session and windows from tmux's status line while the sidebar is shown
+agent_line = "{place} {age}"  # an agent's row; see "Row formats" below
+pane_line = "{place} {age}"   # a plain pane's row
 
 [git]
 untracked = true  # count untracked files (?); false skips that search, the slow part of git status in a large repo
@@ -224,6 +226,23 @@ runs = true             # show what plain panes' commands are doing (▶ ■ ✓
 # commands shown as ▷, not ▶; a list here replaces the default
 interactive = ["vi", "vim", "nvim", "hx", "helix", "emacs", "nano", "micro", "kak", "less", "more", "man", "ssh", "mosh", "htop", "btop", "top", "watch", "lazygit", "tig"]
 ```
+
+### Row formats
+
+`agent_line` and `pane_line` set the text after each row's symbol. Fields go in braces; other text shows as written, and `{{` or `}}` gives a brace. A field with nothing to show leaves no gap. An `{age}` at the end is right-aligned, as by default; elsewhere it shows in place.
+
+| Field | Shows |
+| --- | --- |
+| `{place}` | the branch and its git markers in a repo, else the short path; an agent with neither shows its name |
+| `{branch}` | the branch alone (`HEAD` when detached) |
+| `{git}` | the git markers alone: `!` conflicts, `⌃` `⌄` `⇕` ahead or behind, `+` staged, `-` deleted, `*` modified, `?` untracked, `≡` stashed |
+| `{path}` | the short path, such as `/d/simul` |
+| `{agent}` | `claude` or `kiro` |
+| `{model}`, `{effort}` | the model and effort of the agent's last reply (Claude Code) |
+| `{command}` | the pane's foreground command |
+| `{age}` | time in the current state; for a plain pane, while a command runs or after it finished |
+
+For example, `agent_line = "{branch} {model} {age}"` shows `main Opus 5.5        3m`.
 
 Kiro has no hook for approval prompts, so simul reads them from Kiro's session log (`$KIRO_HOME/sessions`, else `~/.kiro/sessions`). The same log shows when a turn ends, is interrupted, fails, or asks you a question. When the log can't be read, simul falls back to reading the bottom of a busy Kiro pane. That scrape recognizes the classic `Allow this action? ... [y/n/t]:` prompt. If your Kiro shows a different approval dialog, add a line of text unique to it to `approval_patterns`. Pick text that disappears once you answer: a pattern still in the bottom 15 lines keeps the pane `blocked`.
 

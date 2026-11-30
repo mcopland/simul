@@ -7,6 +7,7 @@ pub mod daemon;
 pub mod git;
 pub mod hook;
 pub mod kiro_sessions;
+pub mod line_format;
 pub mod log;
 pub mod paths;
 pub mod protocol;

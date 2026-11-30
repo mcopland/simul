@@ -98,6 +98,7 @@ mod tests {
             panes: vec![rec("%1", State::Blocked), rec("%12", State::Done)],
             windows: vec![],
             collapsed: vec![],
+            rows: Default::default(),
         };
         let out = render(&status);
         let lines: Vec<&str> = out.lines().collect();
@@ -126,6 +127,7 @@ mod tests {
             panes: vec![],
             windows: vec![],
             collapsed: vec![],
+            rows: Default::default(),
         });
         assert_eq!(out, "no agents\n");
     }

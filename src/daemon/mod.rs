@@ -488,6 +488,7 @@ impl Daemon {
             panes: self.store.records(),
             windows: self.published_windows(),
             collapsed: self.sidebar.collapsed.iter().cloned().collect(),
+            rows: self.opts.config.sidebar.rows.clone(),
         }
     }
 

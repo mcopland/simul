@@ -312,6 +312,44 @@ fn a_shown_sidebar_starts_no_tmux_snapshots_while_idle() {
 }
 
 #[test]
+fn pane_rows_follow_the_configured_pane_line() {
+    let mut h = Harness::with_config(
+        "blocked_threshold_ms = 100\n[sidebar]\npane_line = \"<{command}>\"\n",
+    );
+    let dir = h.dir.path().to_str().unwrap().to_owned();
+    let plain = h.tmux(&[
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "t:",
+        "-c",
+        &dir,
+        "sh",
+    ]);
+    h.tmux(&["rename-window", "-t", &plain, "plain"]);
+    h.start_daemon();
+    toggle(&h);
+    let (pane, _, _) = sidebars(&h).remove(0);
+    let row = || line_under(&h.tmux(&["capture-pane", "-p", "-t", &pane]), " 1:plain");
+    // macOS's sh is bash, so ask tmux what the pane's command is called.
+    let command = h.tmux(&[
+        "display-message",
+        "-p",
+        "-t",
+        &plain,
+        "#{pane_current_command}",
+    ]);
+    let want = format!("<{}>", command.trim());
+    let ok = poll(Duration::from_secs(10), || {
+        row().as_deref() == Some(want.as_str())
+    });
+    assert!(ok, "want {want}, row {:?}", row());
+}
+
+#[test]
 fn pane_rows_show_git_status_or_a_short_path() {
     // Edits from outside tmux show only at the fallback read, which this config makes quick.
     let mut h = Harness::with_config("blocked_threshold_ms = 100\n[panes]\ngit_refresh_secs = 1\n");

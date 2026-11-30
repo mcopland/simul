@@ -2,8 +2,10 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use crate::claude_metrics::display_model;
+use crate::line_format::{Field, Formats};
 use crate::protocol::{
-    GitStatus, PaneRecord, PaneSummary, Run, RunState, State, Status, WindowInfo,
+    GitStatus, PaneRecord, PaneSummary, RowFormats, Run, RunState, State, Status, WindowInfo,
 };
 use crate::text::fmt_age;
 
@@ -50,8 +52,9 @@ fn rank(state: State) -> u8 {
 pub struct Row {
     pub pane: String,
     pub state: State,
-    /// Where the agent is, as `place` puts it, else the agent's name.
+    /// The row's text from `agent_line`, without a trailing age.
     pub label: String,
+    /// The age to right-align after `label`; empty when `agent_line` doesn't end with it.
     pub age: String,
     pub window_id: Option<String>,
     pub active: bool,
@@ -76,7 +79,7 @@ pub enum Line {
         pane: String,
         text: String,
     },
-    /// A pane without an agent, named by where it is, as `place` puts it.
+    /// A pane without an agent; `place` is its text from `pane_line`.
     Pane {
         id: String,
         place: String,
@@ -84,7 +87,8 @@ pub enum Line {
         active: bool,
         /// What its foreground process is doing; `None` at a shell prompt.
         run: Option<RunState>,
-        /// Time in `run`, for running and finished processes; empty otherwise.
+        /// Time in `run`, for running and finished processes, to right-align after `place`;
+        /// empty otherwise, or when `pane_line` doesn't end with it.
         age: String,
     },
 }
@@ -321,6 +325,16 @@ pub fn place(cwd: &str, git: Option<&GitStatus>, home: &str) -> String {
     let Some(g) = git else {
         return short_path(cwd, home);
     };
+    let markers = markers(g);
+    if markers.is_empty() {
+        branch_name(g)
+    } else {
+        format!("{} {markers}", branch_name(g))
+    }
+}
+
+/// A repo's status markers, space-separated, as `place` shows them after the branch.
+fn markers(g: &GitStatus) -> String {
     let ahead_behind = match (g.ahead > 0, g.behind > 0) {
         (true, true) => Some('\u{21d5}'),
         (true, false) => Some('\u{2303}'),
@@ -336,12 +350,19 @@ pub fn place(cwd: &str, git: Option<&GitStatus>, home: &str) -> String {
         (g.untracked > 0).then_some('?'),
         (g.stashed > 0).then_some('\u{2261}'),
     ];
-    let mut out = g.branch.clone().unwrap_or_else(|| "HEAD".into());
+    let mut out = String::new();
     for m in markers.into_iter().flatten() {
-        out.push(' ');
+        if !out.is_empty() {
+            out.push(' ');
+        }
         out.push(m);
     }
     out
+}
+
+/// The branch a repo is on; `HEAD` when detached.
+fn branch_name(g: &GitStatus) -> String {
+    g.branch.clone().unwrap_or_else(|| "HEAD".into())
 }
 
 /// `path` with each parent cut to its first letter (a dotted name keeps its dot too) and
@@ -402,21 +423,18 @@ enum Entry<'a> {
     Pane(&'a PaneSummary),
 }
 
-/// An entry with its `place` text.
-type Placed<'a> = (Entry<'a>, Option<String>);
-
 /// The sidebar's lines in `mode`. `home` shortens paths (see `short_path`).
-pub fn lines(status: &Status, mode: Mode, home: &str) -> Vec<Line> {
+pub fn lines(status: &Status, mode: Mode, home: &str, formats: &Formats) -> Vec<Line> {
     match mode {
-        Mode::All => tree_lines(status, home),
-        Mode::Status => status_lines(status, home),
+        Mode::All => tree_lines(status, home, formats),
+        Mode::Status => status_lines(status, home, formats),
     }
 }
 
 /// Lists every window under its session, and each pane under its window, as an agent row when
 /// an agent runs there. Sessions sort by name, numbers in numeric order, so rows don't jump as
 /// focus moves. A collapsed session is just its header, with its agents counted by state.
-fn tree_lines(status: &Status, home: &str) -> Vec<Line> {
+fn tree_lines(status: &Status, home: &str, formats: &Formats) -> Vec<Line> {
     let collapsed =
         |session: Option<&str>| session.is_some_and(|s| status.collapsed.iter().any(|c| c == s));
     let mut windows: Vec<Window> = status.windows.iter().map(window_of).collect();
@@ -438,16 +456,10 @@ fn tree_lines(status: &Status, home: &str) -> Vec<Line> {
         };
         windows[pos].agents.push(r);
     }
-    let mut windows: Vec<(Window, Vec<Placed>)> = windows
+    let mut windows: Vec<(Window, Vec<Entry>)> = windows
         .into_iter()
         .map(|w| {
-            let entries: Vec<Placed> = entries(&w)
-                .into_iter()
-                .map(|e| {
-                    let place = entry_place(&e, home);
-                    (e, place)
-                })
-                .collect();
+            let entries = entries(&w);
             (w, entries)
         })
         .collect();
@@ -462,7 +474,7 @@ fn tree_lines(status: &Status, home: &str) -> Vec<Line> {
     // its windows.
     let mut marks: HashMap<Option<&str>, Vec<Mark>> = HashMap::new();
     for (w, entries) in &windows {
-        for (e, _) in entries {
+        for e in entries {
             let mark = match e {
                 Entry::Agent(r, _) => Mark::Agent(r.state),
                 Entry::Pane(p) => match counted_run(p) {
@@ -503,26 +515,26 @@ fn tree_lines(status: &Status, home: &str) -> Vec<Line> {
             id: w.id.clone(),
             label: w.label.clone(),
         });
-        for (e, place) in entries {
-            let r = match e {
-                Entry::Agent(r, _) => r,
-                Entry::Pane(p) => {
-                    let run = pane_run(p);
-                    let age = counted_run(p).map_or_else(String::new, |r| {
-                        fmt_age(status.now_ms.saturating_sub(r.since_ms))
-                    });
-                    out.push(Line::Pane {
-                        id: p.id.clone(),
-                        place: place.unwrap_or_default(),
-                        window: w.id.clone(),
-                        active: p.active,
-                        run,
-                        age,
-                    });
+        for e in entries {
+            let p = match e {
+                Entry::Agent(r, _) => {
+                    out.push(Line::Agent(row(r, &e, home, formats, status.now_ms)));
                     continue;
                 }
+                Entry::Pane(p) => p,
             };
-            out.push(Line::Agent(row(r, place, status.now_ms)));
+            let age = counted_run(p).map_or_else(String::new, |r| {
+                fmt_age(status.now_ms.saturating_sub(r.since_ms))
+            });
+            let (text, age) = formats.pane.render(|f| field(&e, f, home, &age));
+            out.push(Line::Pane {
+                id: p.id.clone(),
+                place: text,
+                window: w.id.clone(),
+                active: p.active,
+                run: pane_run(p),
+                age,
+            });
         }
     }
     out
@@ -530,8 +542,8 @@ fn tree_lines(status: &Status, home: &str) -> Vec<Line> {
 
 /// Lists only agents, without headers: by `rank`, then longest in its state first. Under each
 /// agent, its session and window.
-fn status_lines(status: &Status, home: &str) -> Vec<Line> {
-    let mut agents: Vec<(&PaneRecord, String, Option<String>)> = status
+fn status_lines(status: &Status, home: &str, formats: &Formats) -> Vec<Line> {
+    let mut agents: Vec<(&PaneRecord, String, Entry)> = status
         .panes
         .iter()
         .map(|r| {
@@ -547,14 +559,13 @@ fn status_lines(status: &Status, home: &str) -> Vec<Line> {
                 ),
                 None => format!("{} {}", r.session.as_deref().unwrap_or("?"), label(r)),
             };
-            let place = entry_place(&Entry::Agent(r, found.map(|(_, p)| p)), home);
-            (r, location, place)
+            (r, location, Entry::Agent(r, found.map(|(_, p)| p)))
         })
         .collect();
     agents.sort_by_key(|(r, ..)| (rank(r.state), r.since_ms, pane_number(&r.pane)));
     let mut out = Vec::new();
-    for (r, location, place) in agents {
-        out.push(Line::Agent(row(r, place, status.now_ms)));
+    for (r, location, entry) in agents {
+        out.push(Line::Agent(row(r, &entry, home, formats, status.now_ms)));
         out.push(Line::Place {
             pane: r.pane.clone(),
             text: location,
@@ -563,12 +574,14 @@ fn status_lines(status: &Status, home: &str) -> Vec<Line> {
     out
 }
 
-fn row(r: &PaneRecord, place: Option<String>, now_ms: u64) -> Row {
+fn row(r: &PaneRecord, e: &Entry, home: &str, formats: &Formats, now_ms: u64) -> Row {
+    let age = fmt_age(now_ms.saturating_sub(r.since_ms));
+    let (label, age) = formats.agent.render(|f| field(e, f, home, &age));
     Row {
         pane: r.pane.clone(),
         state: r.state,
-        label: place.unwrap_or_else(|| r.agent.name().to_owned()),
-        age: fmt_age(now_ms.saturating_sub(r.since_ms)),
+        label,
+        age,
         window_id: r.window_id.clone(),
         active: r.active,
     }
@@ -646,6 +659,41 @@ fn chunks(s: &str) -> impl Iterator<Item = &str> {
         rest = tail;
         Some(chunk)
     })
+}
+
+/// What `field` shows for the entry; `age` is its age as already formatted.
+fn field(e: &Entry, field: Field, home: &str, age: &str) -> String {
+    let (record, pane) = match e {
+        Entry::Agent(r, p) => (Some(*r), *p),
+        Entry::Pane(p) => (None, Some(*p)),
+    };
+    let git = pane.and_then(|p| p.git.as_ref());
+    match field {
+        Field::Place => entry_place(e, home)
+            .or_else(|| record.map(|r| r.agent.name().to_owned()))
+            .unwrap_or_default(),
+        Field::Branch => match (git, pane, record) {
+            (Some(g), ..) => branch_name(g),
+            (None, None, Some(r)) => r.branch.clone().unwrap_or_default(),
+            _ => String::new(),
+        },
+        Field::Git => git.map(markers).unwrap_or_default(),
+        Field::Path => pane
+            .map(|p| p.cwd.as_str())
+            .or_else(|| record.and_then(|r| r.cwd.as_deref()))
+            .map(|cwd| short_path(cwd, home))
+            .unwrap_or_default(),
+        Field::Agent => record
+            .map(|r| r.agent.name().to_owned())
+            .unwrap_or_default(),
+        Field::Model => record
+            .and_then(|r| r.model.as_deref())
+            .map(display_model)
+            .unwrap_or_default(),
+        Field::Effort => record.and_then(|r| r.effort.clone()).unwrap_or_default(),
+        Field::Command => pane.map(|p| p.command.clone()).unwrap_or_default(),
+        Field::Age => age.to_owned(),
+    }
 }
 
 /// The entry's `place`; an agent outside known panes falls back to its own branch, then cwd.
@@ -810,12 +858,18 @@ pub struct App {
     pub mode: Mode,
     /// `$HOME`, which shortened paths start from.
     pub home: String,
+    /// What each row shows, parsed from `rows`.
+    pub formats: Formats,
+    /// The templates `formats` was parsed from, as the last status named them.
+    pub(super) rows: RowFormats,
+    /// Why `rows` couldn't be parsed.
+    pub(super) rows_error: Option<String>,
 }
 
 impl App {
     pub fn lines(&self) -> Vec<Line> {
         match &self.status {
-            Some(s) => lines(s, self.mode, &self.home),
+            Some(s) => lines(s, self.mode, &self.home, &self.formats),
             None => Vec::new(),
         }
     }
@@ -883,8 +937,22 @@ impl App {
         }
     }
 
-    pub fn set_status(&mut self, status: Status) {
+    /// Takes a status, and the rows it names unless they are the ones in use. Returns why
+    /// the rows can't be read, on every status that names them, as each status clears the
+    /// sidebar's footer; the rows are then the defaults.
+    pub fn set_status(&mut self, status: Status) -> Option<String> {
+        if status.rows != self.rows {
+            self.rows = status.rows.clone();
+            (self.formats, self.rows_error) = match self.rows.formats() {
+                Ok(f) => (f, None),
+                Err(e) => (
+                    Formats::default(),
+                    Some(format!("{e:#}; showing the default rows")),
+                ),
+            };
+        }
         self.status = Some(status);
+        self.rows_error.clone()
     }
 
     pub fn set_location(&mut self, window: String) {
@@ -994,6 +1062,7 @@ mod tests {
                 win("zz", 1, "logs", &[("%13", "tail", true)]),
             ],
             collapsed: vec![],
+            rows: Default::default(),
         };
         for p in s.windows.iter_mut().flat_map(|w| &mut w.panes) {
             if p.command == "claude" && p.id != "%5" {
@@ -1168,7 +1237,7 @@ mod tests {
     }
 
     fn all(status: &Status) -> Vec<Line> {
-        lines(status, Mode::All, HOME)
+        lines(status, Mode::All, HOME, &Formats::default())
     }
 
     fn panes(lines: &[Line]) -> Vec<&str> {
@@ -1328,8 +1397,106 @@ mod tests {
     #[test]
     fn the_status_view_ignores_runs() {
         assert_eq!(
-            lines(&status_with_runs(), Mode::Status, HOME),
-            lines(&status(), Mode::Status, HOME)
+            lines(&status_with_runs(), Mode::Status, HOME, &Formats::default()),
+            lines(&status(), Mode::Status, HOME, &Formats::default())
+        );
+    }
+
+    /// Tree lines with these `[sidebar]` line formats.
+    fn all_with(status: &Status, agent_line: &str, pane_line: &str) -> Vec<Line> {
+        let formats = RowFormats {
+            agent_line: agent_line.into(),
+            pane_line: pane_line.into(),
+        }
+        .formats()
+        .unwrap();
+        lines(status, Mode::All, HOME, &formats)
+    }
+
+    fn agent_row<'a>(out: &'a [Line], pane: &str) -> &'a Row {
+        out.iter()
+            .find_map(|l| match l {
+                Line::Agent(r) if r.pane == pane => Some(r),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no row for {pane}: {out:?}"))
+    }
+
+    /// The text and age of plain pane `id`'s line.
+    fn pane_text<'a>(out: &'a [Line], id: &str) -> (&'a str, &'a str) {
+        out.iter()
+            .find_map(|l| match l {
+                Line::Pane {
+                    id: i, place, age, ..
+                } if i == id => Some((place.as_str(), age.as_str())),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no line for {id}: {out:?}"))
+    }
+
+    #[test]
+    fn rows_come_with_the_status() {
+        let mut app = app_in("@me1");
+        let mut s = status();
+        s.rows.agent_line = "{agent} {age}".into();
+        assert_eq!(app.set_status(s.clone()), None);
+        assert_eq!(agent_row(&app.lines(), "%3").label, "claude");
+        s.rows.agent_line = "{agnt}".into();
+        let err = app.set_status(s.clone()).unwrap();
+        assert!(err.contains("agnt"), "{err}");
+        assert_eq!(
+            agent_row(&app.lines(), "%3").label,
+            "br-%3",
+            "a template this build can't read leaves the default rows"
+        );
+        assert_eq!(
+            app.set_status(s),
+            Some(err),
+            "the error stays with each status, which clears the footer"
+        );
+    }
+
+    #[test]
+    fn agent_rows_follow_agent_line() {
+        let mut s = status();
+        let r = s.panes.iter_mut().find(|r| r.pane == "%3").unwrap();
+        r.model = Some("claude-opus-5-5".into());
+        r.effort = Some("high".into());
+        let out = all_with(&s, "{agent} {model} {effort} {age}", "{place} {age}");
+        let row = agent_row(&out, "%3");
+        assert_eq!(row.label, "claude Opus 5.5 high");
+        assert_eq!(row.age, "2m", "a trailing age stays apart, to right-align");
+        assert_eq!(
+            agent_row(&out, "%2").label,
+            "claude",
+            "no model or effort leaves no gap"
+        );
+        let out = all_with(&s, "{age} {branch} {command}", "{place} {age}");
+        let row = agent_row(&out, "%3");
+        assert_eq!(row.label, "2m br-%3 claude");
+        assert_eq!(row.age, "", "an age inside the text is not repeated");
+        assert_eq!(
+            agent_row(&out, "%5").label,
+            "2m claude",
+            "outside git: no branch"
+        );
+    }
+
+    #[test]
+    fn pane_rows_follow_pane_line() {
+        let s = status_with_runs();
+        let default = all(&s);
+        let out = all_with(&s, "{place} {age}", "{command} {path} {age}");
+        assert_eq!(pane_text(&out, "%10").0, "zsh /s/zsh");
+        assert_eq!(pane_text(&out, "%10").1, pane_text(&default, "%10").1);
+        let out = all_with(&s, "{place} {age}", "{age} {command}");
+        let age = pane_text(&default, "%10").1;
+        assert!(!age.is_empty());
+        assert_eq!(pane_text(&out, "%10"), (format!("{age} zsh").as_str(), ""));
+        assert_eq!(
+            pane_text(&out, "%12"),
+            ("vim", ""),
+            "an interactive pane has no age to show"
         );
     }
 
@@ -1379,7 +1546,7 @@ mod tests {
         s.panes.truncate(1);
         s.panes[0].cwd = None;
         for mode in [Mode::All, Mode::Status] {
-            let out = lines(&s, mode, HOME);
+            let out = lines(&s, mode, HOME, &Formats::default());
             assert!(
                 out.iter()
                     .any(|l| matches!(l, Line::Agent(r) if r.label == "claude")),
@@ -1497,7 +1664,7 @@ mod tests {
 
     #[test]
     fn status_view_lists_only_agents_with_where_they_are() {
-        let out: Vec<Line> = lines(&status(), Mode::Status, HOME)
+        let out: Vec<Line> = lines(&status(), Mode::Status, HOME, &Formats::default())
             .into_iter()
             .filter(|l| {
                 matches!(l, Line::Agent(r) if r.pane == "%1")
@@ -1521,7 +1688,7 @@ mod tests {
                 },
             ]
         );
-        let out = lines(&status(), Mode::Status, HOME);
+        let out = lines(&status(), Mode::Status, HOME, &Formats::default());
         assert!(
             out.iter()
                 .all(|l| matches!(l, Line::Agent(_) | Line::Place { .. })),
@@ -1538,7 +1705,7 @@ mod tests {
             unplaced.window_id = None;
             s.panes.push(unplaced);
         }
-        let out = lines(&s, Mode::Status, HOME);
+        let out = lines(&s, Mode::Status, HOME, &Formats::default());
         assert_eq!(panes(&out), ["%1", "%7", "%6", "%2", "%3", "%4", "%5"]);
         let p7 = out
             .iter()
@@ -1561,7 +1728,7 @@ mod tests {
             .find(|r| r.pane == "%4")
             .unwrap()
             .since_ms = 1_000;
-        let out = lines(&s, Mode::Status, HOME);
+        let out = lines(&s, Mode::Status, HOME, &Formats::default());
         assert_eq!(panes(&out)[5..], ["%5", "%4"], "idle longer comes first");
     }
 
@@ -1778,7 +1945,7 @@ mod tests {
         assert_eq!(line_of(&out, 2), Some(2));
         assert_eq!(line_of(&out, 3), Some(3), "a plain pane");
         assert_eq!(line_of(&out, 99), None);
-        let out = lines(&status(), Mode::Status, HOME);
+        let out = lines(&status(), Mode::Status, HOME, &Formats::default());
         assert_eq!(
             line_of(&out, 1),
             Some(2),
@@ -1807,8 +1974,8 @@ mod tests {
     fn the_status_view_ignores_folding() {
         let s = status_collapsed(&["me", "ops"]);
         assert_eq!(
-            lines(&s, Mode::Status, HOME),
-            lines(&status(), Mode::Status, HOME)
+            lines(&s, Mode::Status, HOME, &Formats::default()),
+            lines(&status(), Mode::Status, HOME, &Formats::default())
         );
         let mut app = app_in("@me3");
         app.set_status(s);
@@ -1845,7 +2012,7 @@ mod tests {
         assert_eq!(scroll(&out, 10, 11, 5), 9, "a first pane shows its window");
         assert_eq!(scroll(&out, 8, 9, 5), 8, "a later agent needs only itself");
         assert_eq!(scroll(&out, 13, 0, 5), 9, "down: the agent at the bottom");
-        let status_view = lines(&status(), Mode::Status, HOME);
+        let status_view = lines(&status(), Mode::Status, HOME, &Formats::default());
         assert_eq!(
             scroll(&status_view, 4, 0, 5),
             1,

@@ -338,6 +338,7 @@ mod tests {
             panes: Vec::new(),
             windows: Vec::new(),
             collapsed: vec!["dev".into()],
+            rows: Default::default(),
         };
         let line = encode_line(&status).unwrap();
         assert!(line.ends_with('\n'), "{line:?}");

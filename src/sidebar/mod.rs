@@ -13,6 +13,7 @@ use ratatui::text::{Line as TextLine, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::client;
+use crate::line_format::Field;
 use crate::paths::{self, env_var};
 use crate::protocol::{Ack, Request, RunState, State, Status, now_ms};
 use crate::tmux::{Tmux, chain};
@@ -240,7 +241,8 @@ fn ui_loop(
             .app
             .status
             .as_ref()
-            .filter(|_| shown)
+            // Ages no row shows never need a redraw.
+            .filter(|_| shown && view.app.formats.uses(Field::Age))
             .and_then(|s| tick_wait(s, drawn_at.elapsed()));
         let expires = view
             .error_expires
@@ -279,7 +281,9 @@ fn ui_loop(
             Update::Status(s) => {
                 dirty = true;
                 view.clear_error();
-                view.app.set_status(s);
+                if let Some(e) = view.app.set_status(s) {
+                    view.show_error(e, None);
+                }
                 match own_pane.and_then(|pane| view.app.locate(pane)) {
                     Some(on_screen) => {
                         located = true;
@@ -552,6 +556,7 @@ mod tests {
             panes: vec![],
             windows: vec![plain_window("a", "%1"), plain_window("b", "%2")],
             collapsed: vec![],
+            rows: Default::default(),
         }
     }
 
@@ -874,6 +879,7 @@ mod tests {
             panes: vec![],
             windows: vec![window],
             collapsed: vec![],
+            rows: Default::default(),
         };
         frame(&mut view_of(status, None), 4)
     }
