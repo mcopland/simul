@@ -4,6 +4,8 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
 ### Added
 
 - `[sidebar] agent_line` and `pane_line` set the text of agent and plain-pane rows, such as `"{branch} {model} {age}"`. The fields are `place`, `branch`, `git`, `path`, `agent`, `model`, `effort`, `command`, and `age`. The defaults, `"{place} {age}"`, keep today's rows. An unknown field stops the config from loading, and the error names the field and key. Without `{age}`, sidebars no longer redraw to tick ages.
@@ -231,7 +233,8 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 - `simul.tmux` entry point that downloads the prebuilt binary matching `VERSION`.
 - Model and effort for each agent in `simul ls`.
 
-[Unreleased]: https://github.com/mcopland/simul/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/mcopland/simul/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/mcopland/simul/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/mcopland/simul/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/mcopland/simul/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/mcopland/simul/compare/v0.11.6...v1.0.0
