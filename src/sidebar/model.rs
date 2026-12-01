@@ -576,7 +576,10 @@ fn status_lines(status: &Status, home: &str, formats: &Formats) -> Vec<Line> {
 
 fn row(r: &PaneRecord, e: &Entry, home: &str, formats: &Formats, now_ms: u64) -> Row {
     let age = fmt_age(now_ms.saturating_sub(r.since_ms));
-    let (label, age) = formats.agent.render(|f| field(e, f, home, &age));
+    let (mut label, age) = formats.agent.render(|f| field(e, f, home, &age));
+    if label.is_empty() {
+        label = r.agent.name().to_owned();
+    }
     Row {
         pane: r.pane.clone(),
         state: r.state,
@@ -691,7 +694,12 @@ fn field(e: &Entry, field: Field, home: &str, age: &str) -> String {
             .map(display_model)
             .unwrap_or_default(),
         Field::Effort => record.and_then(|r| r.effort.clone()).unwrap_or_default(),
-        Field::Command => pane.map(|p| p.command.clone()).unwrap_or_default(),
+        // Claude Code's process is named for its version, such as `2.1.3`.
+        Field::Command => match (record, pane) {
+            (Some(r), Some(p)) if r.agent.matches_process(&p.command) => r.agent.name().to_owned(),
+            (_, Some(p)) => p.command.clone(),
+            _ => String::new(),
+        },
         Field::Age => age.to_owned(),
     }
 }
@@ -1479,6 +1487,25 @@ mod tests {
             agent_row(&out, "%5").label,
             "2m claude",
             "outside git: no branch"
+        );
+    }
+
+    #[test]
+    fn agent_rows_name_the_agent_rather_than_its_process() {
+        let mut s = status();
+        for p in s.windows.iter_mut().flat_map(|w| &mut w.panes) {
+            if p.id == "%3" {
+                // What tmux reports for Claude Code's process.
+                p.command = "2.1.3".into();
+            }
+        }
+        let out = all_with(&s, "{command} {age}", "{place} {age}");
+        assert_eq!(agent_row(&out, "%3").label, "claude");
+        let out = all_with(&s, "{effort} {age}", "{place} {age}");
+        assert_eq!(
+            agent_row(&out, "%2").label,
+            "claude",
+            "a row with nothing to show names its agent"
         );
     }
 

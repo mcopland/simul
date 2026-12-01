@@ -229,7 +229,7 @@ interactive = ["vi", "vim", "nvim", "hx", "helix", "emacs", "nano", "micro", "ka
 
 ### Row formats
 
-`agent_line` and `pane_line` set the text after each row's symbol. Fields go in braces; other text shows as written, and `{{` or `}}` gives a brace. A field with nothing to show leaves no gap. An `{age}` at the end is right-aligned, as by default; elsewhere it shows in place.
+`agent_line` and `pane_line` set the text after each row's symbol. Fields go in braces; other text shows as written, and `{{` or `}}` gives a brace. A field with nothing to show takes the space before it along, so it leaves no gap; other text around it stays. Spaces at either end of a row are dropped, and an agent row with no text shows the agent's name. An `{age}` at the end is right-aligned, as by default; elsewhere it shows in place.
 
 | Field | Shows |
 | --- | --- |
@@ -239,7 +239,7 @@ interactive = ["vi", "vim", "nvim", "hx", "helix", "emacs", "nano", "micro", "ka
 | `{path}` | the short path, such as `/d/simul` |
 | `{agent}` | `claude` or `kiro` |
 | `{model}`, `{effort}` | the model and effort of the agent's last reply (Claude Code) |
-| `{command}` | the pane's foreground command |
+| `{command}` | the pane's foreground command; on an agent row, the agent's name |
 | `{age}` | time in the current state; for a plain pane, while a command runs or after it finished |
 
 For example, `agent_line = "{branch} {model} {age}"` shows `main Opus 5.5        3m`.
