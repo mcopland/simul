@@ -18,11 +18,19 @@ const HOOKS: [(&str, Poke); 5] = [
 ];
 
 /// The hooks to set: without run tracking, a shell's command marks have no one to tell.
-/// Removal still covers all of `HOOKS`, which an earlier daemon may have set.
 fn installed(runs: bool) -> impl Iterator<Item = (&'static str, Poke)> {
     HOOKS
         .into_iter()
         .filter(move |(_, poke)| runs || *poke != Poke::Command)
+}
+
+/// The hooks to unset instead of setting: a daemon that died with run tracking on left them
+/// messaging its gone client, and setting the others overwrites only the others.
+fn cleared(runs: bool) -> impl Iterator<Item = &'static str> {
+    HOOKS
+        .into_iter()
+        .filter(move |(_, poke)| !runs && *poke == Poke::Command)
+        .map(|(hook, _)| hook)
 }
 
 impl Daemon {
@@ -43,6 +51,16 @@ impl Daemon {
             {
                 log!("failed to install tmux hook {name}: {e:#}");
             }
+        }
+        let names: Vec<String> = cleared(self.opts.config.panes.runs)
+            .map(|hook| format!("{hook}[{HOOK_INDEX}]"))
+            .collect();
+        if names.is_empty() {
+            return;
+        }
+        let unset = chain(names.iter().map(|n| vec!["set-hook", "-gu", n.as_str()]));
+        if let Err(e) = self.opts.tmux.run_async(&unset).await {
+            log!("failed to unset tmux command hooks with runs off: {e:#}");
         }
     }
 
@@ -142,6 +160,15 @@ mod tests {
         assert_eq!(
             names(false),
             ["pane-focus-in", "pane-focus-out", "client-resized"]
+        );
+    }
+
+    #[test]
+    fn without_runs_a_dead_daemons_command_hooks_are_unset() {
+        assert!(cleared(true).next().is_none());
+        assert_eq!(
+            cleared(false).collect::<Vec<_>>(),
+            ["pane-command-started", "pane-command-finished"]
         );
     }
 

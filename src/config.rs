@@ -72,11 +72,12 @@ pub struct PanesConfig {
     /// trades a command that runs and ends unseen between reads for idle cost.
     pub hidden_check_secs: u64,
     /// How often a shown pane's git status is read again when nothing simul sees could have
-    /// changed it, such as an edit from outside tmux. Agent turns and commands that end in a
-    /// pane read it at once.
+    /// changed it, such as an edit from outside tmux. Agent turns read it at once, and so do
+    /// commands that end in a pane while `runs` is on.
     pub git_refresh_secs: u64,
     /// Track what plain panes' commands are doing (▶ ■ ✓ ✗ ▷). Off, the daemon reads no
-    /// pane processes while the sidebar is hidden and sets no pane-command hooks.
+    /// pane processes while the sidebar is hidden and sets no pane-command hooks, so a
+    /// command that ends, such as `git commit`, waits for `git_refresh_secs` to show.
     pub runs: bool,
 }
 

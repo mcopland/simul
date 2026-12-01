@@ -13,7 +13,7 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 - The daemon reads only what the row formats show. Without a `{place}`, `{branch}`, or `{git}` field it runs no `git status`, and without `{model}` or `{effort}` it reads no transcripts. The default rows show no model, so by default `simul ls` shows the model an agent started with and no longer follows a `/model` switch; add `{model}` to `agent_line` to bring that back.
 
 - `[git] untracked = false` stops the daemon from looking for untracked files when it reads a folder's git status. That search walks the whole tree and is the slow part of `git status` in a large repo. The sidebar then never shows the `?` marker.
-- `[panes] runs = false` turns off the `▶`, `■`, `✓`, `✗`, and `▷` marks on plain panes. The daemon then reads no pane processes while the sidebar is hidden and sets no tmux hooks for shells' OSC 133 command marks.
+- `[panes] runs = false` turns off the `▶`, `■`, `✓`, `✗`, and `▷` marks on plain panes. The daemon then reads no pane processes while the sidebar is hidden and sets no tmux hooks for shells' OSC 133 command marks. A command that ends, such as `git commit`, no longer rereads git status at once; its changes show within `git_refresh_secs`.
 
 ## [1.1.1] - 2026-11-27
 
