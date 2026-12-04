@@ -102,6 +102,13 @@ The Claude settings backup, `settings.json.simul-bak`, stays next to the setting
 | `simul install-hooks <claude\|kiro> [--project]`   | Installs the agent hooks (see Install).                                        |
 | `simul uninstall-hooks <claude\|kiro> [--project]` | Removes them (see Uninstall).                                                  |
 | `simul sidebar`                                    | Runs the sidebar in the current pane. `toggle` starts it for you.              |
+| `simul watch [--json]`                             | Prints agents, then one line per state change.                                 |
+| `simul wait <target> --state <states>`             | Blocks until an agent reaches one of the states.                               |
+| `simul send <target> <text \| --file PATH>`        | Types a prompt into an agent's pane and presses Enter.                         |
+| `simul read <target> [--lines N]`                  | Prints a pane's recent output.                                                 |
+| `simul install-skill [claude\|kiro]`               | Installs the skill that teaches agents to use `wait`, `send`, and `read`.      |
+
+Every command takes `--tmux-socket PATH`, so cron jobs and scripts outside tmux can reach the daemon. `docs/agent-api.md` describes targets, the JSON events, and exit codes.
 
 The sidebar is for the mouse. It never keeps focus: tmux hands focus straight back to the pane you were in.
 

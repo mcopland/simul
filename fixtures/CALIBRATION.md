@@ -118,6 +118,13 @@ Record results here, sanitized, without work fixtures:
 - [ ] the approval screen (classic `[y/n/t]` or a TUI dialog); add a pattern to `[kiro] approval_patterns` if it's the dialog
 - [ ] the approve, deny, and interrupt keys, for Phase 4
 
+## Submit delay for `simul send`
+
+`simul send` pastes a prompt, waits `Agent::submit_delay()`, then sends Enter. Both agents start at 300 ms. Neither value is tested against a live session yet.
+
+- [ ] Claude: the shortest delay at which Enter submits a 40-line pasted prompt, plus a margin
+- [ ] Kiro: the same, at work
+
 ## Files
 
 - `claude/hooks/<Event>.json`: one payload per event, plus both Notification variants. `StopFailure.json` is synthetic, built from the hooks reference example, because a real API error is hard to trigger on demand.

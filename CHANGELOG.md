@@ -4,6 +4,17 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- `simul watch [--json]` prints each tracked agent, then one line per state change. With `--json`, each line is an event with `schema_version`, `event` (`snapshot`, `change`, or `removed`), `pane`, `session`, `window`, `agent`, `state`, `prev_state`, and `since`.
+- `simul wait <target> --state <states> [--timeout <duration>]` blocks until an agent reaches one of the states and prints it. It exits 124 on timeout and 3 if the pane closes or the agent exits.
+- `simul send <target> <text | --file PATH>` pastes a prompt as one message, presses Enter, and waits until the agent starts working. It refuses panes that are not agents, agents waiting on a prompt, and its own pane, unless `--force`.
+- `simul read <target> [--lines N]` prints a pane's last lines, scrollback included.
+- Targets are a pane id (`%12`) or `session:window`, with the window as an index or a name.
+- `--tmux-socket PATH` works on every command. Outside tmux, without it, commands use tmux's default server.
+- `simul install-skill [claude | kiro]` and `uninstall-skill` manage a skill that teaches Claude and Kiro to drive other agents. `simul doctor` reports a skill that is out of date.
+- `docs/agent-api.md` and `fixtures/README.md`.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
