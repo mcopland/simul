@@ -43,6 +43,14 @@ impl Agent {
     pub fn all() -> &'static [Agent] {
         &[Agent::Claude, Agent::Kiro]
     }
+
+    /// How long `simul send` waits between pasting a prompt and pressing Enter, so the
+    /// agent has taken in the paste and Enter submits it (see fixtures/CALIBRATION.md).
+    pub fn submit_delay(self) -> std::time::Duration {
+        match self {
+            Agent::Claude | Agent::Kiro => std::time::Duration::from_millis(300),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

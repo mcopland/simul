@@ -37,7 +37,7 @@ enum Update {
 }
 
 pub fn run() -> Result<()> {
-    let socket = paths::client_socket()?;
+    let socket = paths::client_socket(None)?;
     let tmux = paths::current_tmux_socket()
         .map(Tmux::new)
         .context("the sidebar must run inside tmux")?;

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::{Context, Result};
 
 use crate::claude_metrics::display_model;
@@ -6,8 +8,8 @@ use crate::paths;
 use crate::protocol::{PaneRecord, Request, Status};
 use crate::text::fmt_age;
 
-pub fn run(json: bool) -> Result<()> {
-    let status: Status = client::request(&paths::client_socket()?, &Request::List)?;
+pub fn run(json: bool, tmux_socket: Option<&Path>) -> Result<()> {
+    let status: Status = client::request(&paths::client_socket(tmux_socket)?, &Request::List)?;
     if json {
         let out = serde_json::to_string_pretty(&status.panes).context("failed to encode panes")?;
         println!("{out}");

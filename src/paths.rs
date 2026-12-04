@@ -96,14 +96,62 @@ pub fn current_tmux_socket() -> Option<PathBuf> {
     env_var("TMUX").and_then(|v| tmux_socket_from_env(&v))
 }
 
-/// Socket for commands run by the user, from `$SIMUL_SOCKET` or `$TMUX`.
-pub fn client_socket() -> Result<PathBuf> {
-    let tmux = current_tmux_socket();
-    if env_var("SIMUL_SOCKET").is_none() && tmux.is_none() {
+/// The tmux server a client command talks to: `flag` (`--tmux-socket`), else `$TMUX`, else
+/// the default server, which cron jobs and scripts outside tmux reach.
+pub fn client_tmux_socket(flag: Option<&Path>) -> Result<PathBuf> {
+    pick_tmux_socket(flag, current_tmux_socket(), default_tmux_socket)
+}
+
+fn pick_tmux_socket(
+    flag: Option<&Path>,
+    from_env: Option<PathBuf>,
+    default: impl FnOnce() -> Result<PathBuf>,
+) -> Result<PathBuf> {
+    match (flag, from_env) {
+        (Some(flag), _) => Ok(flag.to_path_buf()),
+        (None, Some(env)) => Ok(env),
+        (None, None) => default(),
+    }
+}
+
+/// Asks tmux for its default server's socket (it honors `$TMUX_TMPDIR`).
+fn default_tmux_socket() -> Result<PathBuf> {
+    let out = std::process::Command::new("tmux")
+        .args(["display-message", "-p", "#{socket_path}"])
+        .env_remove("TMUX")
+        .output()
+        .context("failed to run tmux to find the default server")?;
+    let socket = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if !out.status.success() || socket.is_empty() {
         bail!(
-            "cannot locate the simul daemon: not inside tmux ($TMUX unset) and $SIMUL_SOCKET unset"
+            "not inside tmux and no default tmux server answered ({}); pass --tmux-socket or start tmux",
+            String::from_utf8_lossy(&out.stderr).trim()
         );
     }
+    Ok(PathBuf::from(socket))
+}
+
+/// `$SIMUL_SOCKET` names a daemon but no tmux server, so with `--tmux-socket` too, `send`
+/// could check a pane on one server and type into the same id on another.
+fn check_socket_sources(flag: Option<&Path>, simul_socket: Option<String>) -> Result<()> {
+    if let (Some(flag), Some(sock)) = (flag, simul_socket) {
+        bail!(
+            "--tmux-socket {} and $SIMUL_SOCKET={sock} both pick a daemon; unset SIMUL_SOCKET or drop the flag",
+            flag.display()
+        );
+    }
+    Ok(())
+}
+
+/// Socket for commands run by the user: `$SIMUL_SOCKET`, else the daemon of the tmux server
+/// `client_tmux_socket` picks.
+pub fn client_socket(flag: Option<&Path>) -> Result<PathBuf> {
+    check_socket_sources(flag, env_var("SIMUL_SOCKET"))?;
+    let tmux = if env_var("SIMUL_SOCKET").is_some() {
+        None
+    } else {
+        Some(client_tmux_socket(flag)?)
+    };
     let candidates = socket_candidates(env_var, uid(), tmux.as_deref())?;
     let chosen = candidates
         .iter()
@@ -192,6 +240,39 @@ mod tests {
     fn needs_a_tmux_socket() {
         let err = socket_path(env(&[]), 501, None).unwrap_err();
         assert!(err.to_string().contains("tmux"), "{err}");
+    }
+
+    #[test]
+    fn tmux_socket_prefers_flag_then_env_then_default() {
+        let flag = Path::new("/f.sock");
+        let env = Some(PathBuf::from("/e.sock"));
+        let default = || Ok(PathBuf::from("/d.sock"));
+        let no_default = || -> Result<PathBuf> { panic!("default server queried") };
+        assert_eq!(
+            pick_tmux_socket(Some(flag), env.clone(), no_default).unwrap(),
+            PathBuf::from("/f.sock")
+        );
+        assert_eq!(
+            pick_tmux_socket(None, env, no_default).unwrap(),
+            PathBuf::from("/e.sock")
+        );
+        assert_eq!(
+            pick_tmux_socket(None, None, default).unwrap(),
+            PathBuf::from("/d.sock")
+        );
+    }
+
+    #[test]
+    fn flag_and_simul_socket_together_are_refused() {
+        let err = check_socket_sources(Some(Path::new("/b")), Some("/a.sock".into()))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("--tmux-socket") && err.contains("SIMUL_SOCKET"),
+            "{err}"
+        );
+        assert!(check_socket_sources(Some(Path::new("/b")), None).is_ok());
+        assert!(check_socket_sources(None, Some("/a.sock".into())).is_ok());
     }
 
     #[test]

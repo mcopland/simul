@@ -113,6 +113,37 @@ impl Harness {
         c
     }
 
+    /// A `simul` command with neither `$SIMUL_SOCKET` nor `$TMUX`, as cron or a script outside
+    /// tmux runs it. Daemon sockets live under `runtime` (`$XDG_RUNTIME_DIR`).
+    pub fn simul_outside(&self, runtime: &Path) -> Command {
+        let mut c = self.simul();
+        c.env_remove("SIMUL_SOCKET")
+            .env_remove("TMUX")
+            .env("XDG_RUNTIME_DIR", runtime);
+        c
+    }
+
+    /// Starts a daemon that derives its socket from the tmux socket, under `runtime`, and
+    /// waits for that socket.
+    pub fn start_derived_daemon(&mut self, runtime: &Path) {
+        let mut cmd = self.simul_outside(runtime);
+        cmd.arg("daemon")
+            .arg("--tmux-socket")
+            .arg(&self.tmux_sock)
+            .stdin(Stdio::null());
+        let child = spawn_retrying(&mut cmd);
+        self.daemons.push(child);
+        let dir = runtime.join("simul");
+        eventually("derived daemon socket", || {
+            std::fs::read_dir(&dir).is_ok_and(|entries| {
+                entries.flatten().any(|e| {
+                    e.path().extension().is_some_and(|x| x == "sock")
+                        && UnixStream::connect(e.path()).is_ok()
+                })
+            })
+        });
+    }
+
     pub fn start_daemon(&mut self) {
         let cmd = self.simul();
         self.start_daemon_with(cmd, &[]);

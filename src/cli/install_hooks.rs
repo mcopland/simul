@@ -507,7 +507,7 @@ pub fn uninstall_kiro(path: &Path) -> Result<KiroUninstall> {
 
 /// Whether `path` exists, following symlinks. A symlink whose target is missing is an error:
 /// treating it as absent would replace the link, and the settings behind it, with a new file.
-fn exists(path: &Path) -> Result<bool> {
+pub(crate) fn exists(path: &Path) -> Result<bool> {
     let is_link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
     if is_link && !path.exists() {
         let target = std::fs::read_link(path)
@@ -523,7 +523,7 @@ fn exists(path: &Path) -> Result<bool> {
 
 /// Atomically replaces the file behind `path` (following symlinks) with `text`, optionally keeping
 /// the old content as `<name>.simul-bak`. Returns the file actually written.
-fn replace_file(path: &Path, text: &str, backup: bool) -> Result<PathBuf> {
+pub(crate) fn replace_file(path: &Path, text: &str, backup: bool) -> Result<PathBuf> {
     let real = if exists(path)? {
         let real = path
             .canonicalize()

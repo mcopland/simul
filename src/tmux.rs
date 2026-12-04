@@ -122,6 +122,30 @@ impl Tmux {
         self.check(args, out)
     }
 
+    /// Like `run`, writing `input` to tmux's stdin (for `load-buffer -`).
+    pub fn run_stdin(&self, args: &[&str], input: &[u8]) -> Result<String> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut child = std::process::Command::new("tmux")
+            .arg("-S")
+            .arg(&self.socket)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("failed to spawn tmux {}", args.join(" ")))?;
+        let mut stdin = child.stdin.take().context("tmux stdin was not piped")?;
+        stdin
+            .write_all(input)
+            .with_context(|| format!("failed to write to tmux {}", args.join(" ")))?;
+        drop(stdin);
+        let out = child
+            .wait_with_output()
+            .with_context(|| format!("failed to wait for tmux {}", args.join(" ")))?;
+        self.check(args, out)
+    }
+
     pub async fn run_async(&self, args: &[&str]) -> Result<String> {
         let out = tokio::process::Command::new("tmux")
             .arg("-S")

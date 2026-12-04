@@ -3,12 +3,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use super::install_hooks;
+use super::{install_hooks, install_skill};
 use crate::client;
 use crate::daemon::notify::{self, Message};
 use crate::hook::{claude, kiro};
 use crate::paths::{self, env_var};
-use crate::protocol::{Ack, Identity, Request, Status};
+use crate::protocol::{Ack, Agent, Identity, Request, Status};
 use crate::tmux::{self, Tmux};
 
 pub const MIN_TMUX: (u32, u32) = (3, 8);
@@ -36,8 +36,8 @@ fn fail(name: &'static str, detail: impl Into<String>) -> Check {
     }
 }
 
-pub fn run() -> Result<()> {
-    let checks = gather();
+pub fn run(tmux_socket: Option<&Path>) -> Result<()> {
+    let checks = gather(tmux_socket);
     for c in &checks {
         println!(
             "{} {:<13} {}",
@@ -53,29 +53,29 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-fn gather() -> Vec<Check> {
+fn gather(tmux_socket: Option<&Path>) -> Vec<Check> {
     let mut checks = vec![
         match std::process::Command::new("tmux").arg("-V").output() {
             Ok(out) => check_version(&String::from_utf8_lossy(&out.stdout)),
             Err(e) => fail("tmux", format!("failed to run tmux -V: {e}")),
         },
     ];
-    match paths::current_tmux_socket() {
-        Some(sock) => {
+    match paths::client_tmux_socket(tmux_socket) {
+        Ok(sock) => {
             let tmux = Tmux::new(sock);
             checks.push(check_focus_events(&tmux));
             checks.push(check_mouse(&tmux));
         }
-        None => {
-            checks.push(fail("focus-events", "not inside tmux ($TMUX unset)"));
-            checks.push(fail("mouse", "not inside tmux ($TMUX unset)"));
+        Err(e) => {
+            checks.push(fail("focus-events", format!("{e:#}")));
+            checks.push(fail("mouse", format!("{e:#}")));
         }
     }
     checks.push(check_config(
         crate::config::default_path().as_deref(),
         crate::config::load_checked().map(|(_, unknown)| unknown),
     ));
-    let socket = paths::client_socket();
+    let socket = paths::client_socket(tmux_socket);
     let daemon_up = match &socket {
         Ok(sock) => match client::request::<Ack>(sock, &Request::Ping) {
             Ok(_) => {
@@ -99,6 +99,16 @@ fn gather() -> Vec<Check> {
         Path::new(install_hooks::KIRO_PROJECT_FILE),
         on_path("kiro-cli", env_var("PATH").as_deref()),
     ));
+    match install_skill::current_exe() {
+        Ok(exe) => {
+            let text = install_skill::render(&exe);
+            for (name, agent) in [("claude skill", Agent::Claude), ("kiro skill", Agent::Kiro)] {
+                let path = install_skill::skill_path(agent, env_var);
+                checks.push(check_skill(name, agent, path.as_deref(), &text));
+            }
+        }
+        Err(e) => checks.push(fail("skill", format!("{e:#}"))),
+    }
     checks.push(test_notification());
     if let (true, Ok(sock)) = (daemon_up, &socket) {
         checks.push(match client::request::<Status>(sock, &Request::List) {
@@ -129,6 +139,37 @@ fn test_notification() -> Check {
     match sent {
         Ok(()) => pass("notification", "sent; check that it appeared"),
         Err(e) => fail("notification", format!("{e:#}")),
+    }
+}
+
+/// Passes when the skill is absent (it is optional) or matches what `install-skill` would
+/// write now; fails when it is out of date.
+fn check_skill(name: &'static str, agent: Agent, path: Option<&Path>, expected: &str) -> Check {
+    let Some(path) = path else {
+        return pass(name, "not installed (no config directory)");
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) if text == expected => pass(name, format!("installed at {}", path.display())),
+        Ok(text) if text.contains(install_skill::MARKER) => fail(
+            name,
+            format!(
+                "{} is out of date; run `simul install-skill {}`",
+                path.display(),
+                agent.name()
+            ),
+        ),
+        Ok(_) => pass(
+            name,
+            format!("{} is not simul's; left alone", path.display()),
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => pass(
+            name,
+            format!(
+                "not installed (optional: `simul install-skill {}`)",
+                agent.name()
+            ),
+        ),
+        Err(e) => fail(name, format!("failed to read {}: {e}", path.display())),
     }
 }
 
@@ -558,6 +599,30 @@ mod tests {
             !check.ok && check.detail.contains("simul.json"),
             "{check:?}"
         );
+    }
+
+    #[test]
+    fn skill_check_passes_absent_or_current_and_fails_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("SKILL.md");
+        let now = install_skill::render(Path::new("/new/simul"));
+        let check = |p: Option<&Path>| check_skill("claude skill", Agent::Claude, p, &now);
+        assert!(check(None).ok);
+        let absent = check(Some(&path));
+        assert!(
+            absent.ok && absent.detail.contains("not installed"),
+            "{absent:?}"
+        );
+        std::fs::write(&path, &now).unwrap();
+        assert!(check(Some(&path)).ok);
+        std::fs::write(&path, install_skill::render(Path::new("/old/simul"))).unwrap();
+        let stale = check(Some(&path));
+        assert!(
+            !stale.ok && stale.detail.contains("simul install-skill claude"),
+            "{stale:?}"
+        );
+        std::fs::write(&path, "someone else's skill").unwrap();
+        assert!(check(Some(&path)).ok);
     }
 
     #[test]
