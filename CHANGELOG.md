@@ -15,6 +15,10 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 - `simul install-skill [claude | kiro]` and `uninstall-skill` manage a skill that teaches Claude and Kiro to drive other agents. `simul doctor` reports a skill that is out of date.
 - `docs/agent-api.md` and `fixtures/README.md`.
 
+### Changed
+
+- Agents keep their state and age when the daemon restarts, as on an update, a plugin reload, or `pkill -f 'simul daemon'`. Before, each agent came back as `unknown` with a new age, and an unseen `done` became `idle`. The daemon saves the states beside its socket, and only a daemon on the same tmux server takes them.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added

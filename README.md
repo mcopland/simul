@@ -45,7 +45,7 @@ Check the setup with `simul doctor`.
 
 ### Update
 
-Update with TPM (`prefix + U`); nothing else is needed. The daemon watches the plugin's `VERSION` file, and the OS tells it when the update changes it, so it doesn't poll. It then downloads and verifies the new release, restarts itself on it, and restarts each sidebar in place. Agent states carry over from what tmux and the agents report, as after any restart. Loading the plugin, when tmux starts or you reload its config, also replaces a running daemon of another version or binary.
+Update with TPM (`prefix + U`); nothing else is needed. The daemon watches the plugin's `VERSION` file, and the OS tells it when the update changes it, so it doesn't poll. It then downloads and verifies the new release, restarts itself on it, and restarts each sidebar in place. Each agent keeps its state and age across the restart: the old daemon saves them, and the new one takes them. After a crash, nothing is saved, so states come from what tmux and the agents report. Loading the plugin, when tmux starts or you reload its config, also replaces a running daemon of another version or binary.
 
 Daemons from 0.5.0 and earlier don't do this, so the first update past 0.5.0 needs one manual restart: run `pkill -f 'simul daemon'` and reload your tmux config.
 

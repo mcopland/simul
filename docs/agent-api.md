@@ -63,7 +63,7 @@ simul watch [--json]
 
 A `change` can have `state` equal to `prev_state`. That means the agent left the state and came back between two statuses that `watch` read.
 
-If the daemon restarts, for example after an update, `watch` reconnects for up to 5 seconds. It prints only the changes since the last status it read.
+If the daemon restarts, for example after an update, `watch` reconnects for up to 5 seconds. It prints only the changes since the last status it read. A restarted daemon keeps each agent's state and `since`, so the restart itself prints nothing. After a crash, the daemon saved nothing. Then each agent changes to `unknown` until the daemon reads its state again.
 
 ## wait
 
@@ -73,7 +73,7 @@ simul wait <target> --state <state>[,<state>...] [--timeout <duration>]
 
 `wait` blocks until the agent is in one of the states, then prints that state. If the agent is already in one, `wait` returns at once. The states are `working`, `blocked`, `asking`, `done`, `failed`, and `idle`. A duration is `500ms`, `90s`, `30m`, `2h`, or a number of seconds. Without `--timeout`, `wait` waits until the state comes.
 
-If the target is a pane id with no agent yet, `wait` waits for an agent to start there. If the daemon restarts, `wait` reconnects and treats the agent as not tracked until the new daemon lists it again.
+If the target is a pane id with no agent yet, `wait` waits for an agent to start there. If the daemon restarts, `wait` reconnects and goes on waiting. It treats an agent that the new daemon does not list yet as not tracked, not as exited.
 
 | Exit code | Meaning                                       |
 | --------- | --------------------------------------------- |
