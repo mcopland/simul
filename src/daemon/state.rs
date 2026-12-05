@@ -148,6 +148,39 @@ impl Store {
         out
     }
 
+    /// Inserts records a stopped daemon saved, for panes that still run the same agent, and
+    /// returns their ids. Hooks missed while no daemon ran are caught by the live session
+    /// files and screen checks, which compare against each record's `last_event_ms`.
+    pub fn restore(&mut self, saved: Vec<PaneRecord>, snap: &Snapshot) -> Vec<String> {
+        let mut restored = Vec::new();
+        for rec in saved {
+            // A hook the new daemon handled already is newer than the save.
+            if self.panes.contains_key(&rec.pane) {
+                continue;
+            }
+            let Some(info) = snap
+                .panes
+                .iter()
+                .find(|p| p.id == rec.pane && !p.is_sidebar)
+            else {
+                continue;
+            };
+            if Agent::for_process(&info.current_command) != Some(rec.agent) {
+                continue;
+            }
+            let mut rec = rec;
+            place(&mut rec, info);
+            restored.push(info.id.clone());
+            let t = Tracked {
+                rec,
+                idle_scrapes: 0,
+                live: None,
+            };
+            self.panes.insert(info.id.clone(), t);
+        }
+        restored
+    }
+
     /// Inserts agent panes found in the snapshot that no hook has reported yet.
     pub fn recover(&mut self, snap: &Snapshot, now: u64) -> Vec<String> {
         let mut added = Vec::new();
@@ -625,6 +658,68 @@ mod tests {
         assert_eq!(state(&s, "%1"), Some(State::Done));
         assert_eq!(state(&s, "%2"), Some(State::Unknown));
         assert_eq!(s.get("%2").unwrap().cwd.as_deref(), Some("/w"));
+    }
+
+    #[test]
+    fn restore_keeps_saved_records_of_panes_that_still_run_their_agent() {
+        let saved = |pane: &str, agent: Agent, state: State| {
+            let mut r = PaneRecord::new(pane, agent, state, 100);
+            r.last_event_ms = 90;
+            r.error = Some("overloaded".into());
+            r.model = Some("opus".into());
+            r.session = Some("old".into());
+            r
+        };
+        let mut s = Store::default();
+        let snap = Snapshot {
+            panes: vec![
+                pane("%1", "claude"),
+                pane("%2", "zsh"),
+                pane("%3", "claude"),
+                pane("%5", "2.1.307"),
+            ],
+            ..Snapshot::default()
+        };
+        let restored = s.restore(
+            vec![
+                saved("%1", Agent::Claude, State::Failed),
+                // Now a shell, and now the other agent.
+                saved("%2", Agent::Claude, State::Done),
+                saved("%3", Agent::Kiro, State::Done),
+                // Closed while no daemon ran.
+                saved("%4", Agent::Claude, State::Done),
+            ],
+            &snap,
+        );
+        assert_eq!(restored, vec!["%1".to_string()]);
+        // A hook the new daemon handled first is newer than any save.
+        s.apply(
+            "%5",
+            Agent::Claude,
+            &ev(AgentEvent::PromptSubmit),
+            150,
+            false,
+        );
+        assert!(
+            s.restore(vec![saved("%5", Agent::Claude, State::Done)], &snap)
+                .is_empty()
+        );
+        assert_eq!(state(&s, "%5"), Some(State::Working));
+        s.panes.remove("%5");
+        let rec = s.get("%1").unwrap();
+        assert_eq!(rec.state, State::Failed);
+        assert_eq!((rec.since_ms, rec.last_event_ms), (100, 90));
+        assert_eq!(rec.error.as_deref(), Some("overloaded"));
+        assert_eq!(rec.model.as_deref(), Some("opus"));
+        assert_eq!(rec.session.as_deref(), Some("main"), "placement is current");
+        assert!(s.get("%2").is_none());
+        assert!(s.get("%4").is_none());
+        assert_eq!(
+            s.recover(&snap, 200),
+            vec!["%3".to_string(), "%5".to_string()],
+            "recover adds only the panes restore did not"
+        );
+        assert_eq!(state(&s, "%1"), Some(State::Failed));
     }
 
     #[test]

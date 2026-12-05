@@ -108,8 +108,8 @@ pub fn until(
             None => return Err(timeout(&pane, last).into()),
         };
         if sub.take_reconnected() {
-            // A restarted daemon re-learns agents from their next hook, so a missing record
-            // is "not tracked yet", not "exited".
+            // A daemon that crashed saved no states, so the new one may list the agent only
+            // after its next hook: a missing record is "not tracked yet", not "exited".
             last = None;
         }
     }

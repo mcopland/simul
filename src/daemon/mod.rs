@@ -3,6 +3,7 @@ mod git_cache;
 mod live;
 pub mod notify;
 pub mod runs;
+pub mod saved;
 pub mod scan;
 pub mod server;
 mod sidebar;
@@ -16,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::claude_metrics::{Turn, last_turn};
@@ -31,6 +32,7 @@ use crate::tmux::{self, Snapshot, Tmux};
 use git_cache::GitCache;
 use live::LiveFiles;
 use runs::Runs;
+use saved::{Saved, ServerId};
 use sidebar::Sidebars;
 use state::{Store, Transition};
 use update::Updater;
@@ -128,6 +130,9 @@ struct Daemon {
     /// The snapshot's windows as published, rebuilt at each reconcile.
     windows: Vec<WindowInfo>,
     recovered: bool,
+    /// This tmux server's lifetime, which saved states must match; `None` if tmux would not
+    /// say, and then states are neither saved nor restored.
+    server: Option<ServerId>,
     /// Every name the control client attached under, the current one last; hooks message
     /// the current one. Empty until it first attaches.
     control_clients: Vec<String>,
@@ -199,6 +204,13 @@ pub async fn run(opts: Options) -> Result<()> {
     if !formats.shows_model() {
         log!("no row shows model or effort: not reading transcripts");
     }
+    let server = match server_id(&opts.tmux).await {
+        Ok(id) => Some(id),
+        Err(e) => {
+            log!("{e:#}; agent states will not carry over a restart");
+            None
+        }
+    };
     let (updates, _) = broadcast::channel(64);
     let mut d = Daemon {
         opts,
@@ -207,6 +219,7 @@ pub async fn run(opts: Options) -> Result<()> {
         snapshot: Snapshot::default(),
         windows: Vec::new(),
         recovered: false,
+        server,
         control_clients: Vec::new(),
         control_child,
         poll_panes: false,
@@ -251,15 +264,26 @@ pub async fn run(opts: Options) -> Result<()> {
     {
         log!("accept task failed: {e}");
     }
+    // Hooks already queued would be lost from the states this daemon saves.
+    while let Ok(cmd) = rx.try_recv() {
+        if let Cmd::Hook(env) = cmd {
+            d.on_hook(env);
+        }
+    }
     match exit {
         Exit::TmuxGone => {
             log!("daemon exiting: tmux server gone");
+            d.drop_saved_state();
             server::remove_socket(&d.opts.socket);
         }
         // The socket is the new daemon's to take; removing it could race its bind.
-        Exit::Replaced => log!("daemon exiting: replaced by another build"),
+        Exit::Replaced => {
+            log!("daemon exiting: replaced by another build");
+            d.save_state();
+        }
         Exit::Terminated => {
             log!("daemon exiting: terminated by a signal");
+            d.save_state();
             // The lock, held until `run` returns, keeps a new daemon from setting hooks
             // before this one removes them. A hung tmux must not keep the daemon alive
             // after SIGTERM.
@@ -277,6 +301,15 @@ pub async fn run(opts: Options) -> Result<()> {
         Err(e) => log!("failed to read the daemon's CPU time: {e}"),
     }
     Ok(())
+}
+
+/// The tmux server's pid and start time, which tell this server from a later one.
+async fn server_id(tmux: &Tmux) -> Result<ServerId> {
+    let out = tmux
+        .run_async(&["display-message", "-p", ServerId::FORMAT])
+        .await
+        .context("failed to read the tmux server's pid and start time")?;
+    ServerId::parse(&out)
 }
 
 /// CPU time, user and system, of this process and of the children it waited for: tmux
@@ -496,6 +529,65 @@ impl Daemon {
         }
     }
 
+    /// Writes every agent's record for the daemon that starts next on this tmux server.
+    fn save_state(&self) {
+        let Some(server) = self.server else {
+            return;
+        };
+        let path = saved::path(&self.opts.socket);
+        let saved = Saved {
+            version: saved::VERSION,
+            server,
+            saved_ms: now_ms(),
+            panes: self.store.records(),
+        };
+        match saved::save(&path, &saved) {
+            Ok(()) => log!(
+                "saved {} agent states to {}",
+                saved.panes.len(),
+                path.display()
+            ),
+            Err(e) => log!("failed to save agent states: {e:#}"),
+        }
+    }
+
+    /// Removes saved states no daemon will take, so a later start cannot restore them.
+    fn drop_saved_state(&self) {
+        let path = saved::path(&self.opts.socket);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => log!("failed to remove {}: {e}", path.display()),
+        }
+    }
+
+    /// Takes the states the previous daemon saved, for the panes that still run their agent.
+    fn restore_state(&mut self, snap: &Snapshot) {
+        let Some(server) = self.server else {
+            // Unchecked, the file could pass to a later daemon however old it gets.
+            self.drop_saved_state();
+            return;
+        };
+        match saved::take(&saved::path(&self.opts.socket), server) {
+            Ok(Some(saved)) => {
+                let count = saved.panes.len();
+                let age = now_ms().saturating_sub(saved.saved_ms) / 1000;
+                let restored = self.store.restore(saved.panes, snap);
+                let panes = if restored.is_empty() {
+                    "none of their panes still runs its agent".to_owned()
+                } else {
+                    restored.join(" ")
+                };
+                log!(
+                    "restored {} of {count} agent states saved {age}s ago: {panes}",
+                    restored.len()
+                );
+            }
+            Ok(None) => {}
+            Err(e) => log!("{e:#}; recovering agent states from tmux instead"),
+        }
+    }
+
     fn status(&self) -> Status {
         Status {
             now_ms: now_ms(),
@@ -674,6 +766,7 @@ impl Daemon {
             self.recovered = true;
             // Sidebars outlive a daemon restart; adopt them so the next toggle hides them.
             self.sidebar.on = snap.panes.iter().any(|p| p.is_sidebar);
+            self.restore_state(&snap);
             let added = self.store.recover(&snap, now);
             if !added.is_empty() {
                 log!("recovered agent panes: {}", added.join(" "));

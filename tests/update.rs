@@ -72,6 +72,7 @@ fn replace_takes_over_from_another_build() {
     let first = fs::canonicalize(BIN).unwrap();
     assert_eq!(daemon_exe(&h).as_deref(), first.to_str());
     assert_eq!(h.identify().unwrap()["version"], VERSION);
+    let (agent, before) = h.finished_agent();
 
     let other = copy_bin(&h.dir.path().join("other/simul"));
     let cmd = h.simul_at(&other);
@@ -81,6 +82,11 @@ fn replace_takes_over_from_another_build() {
     });
     let log = h.daemon_log();
     assert!(log.contains("replaced by another build"), "{log}");
+    assert_eq!(
+        h.record_of(&agent),
+        Some(before),
+        "the state carries over: {log}"
+    );
 }
 
 #[test]
@@ -144,6 +150,7 @@ fn a_new_plugin_version_installs_the_release_and_restarts() {
     eventually("watching VERSION", || {
         h.daemon_log().contains("for updates")
     });
+    let (agent, before) = h.finished_agent();
 
     // What TPM's `git pull` does to the checkout.
     fs::write(root.join("VERSION"), "9.9.9\n").unwrap();
@@ -161,6 +168,11 @@ fn a_new_plugin_version_installs_the_release_and_restarts() {
         log.matches("installing").count(),
         1,
         "the new daemon doesn't install again: {log}"
+    );
+    assert_eq!(
+        h.record_of(&agent),
+        Some(before),
+        "the state carries over: {log}"
     );
     // The control client of the image before the restart exits with it; someone must reap it.
     let zombies = || {

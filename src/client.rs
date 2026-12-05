@@ -119,8 +119,8 @@ impl Subscription {
         }
     }
 
-    /// Whether a reconnect happened since the last call. The new daemon's first status may
-    /// not list agents the old one tracked until their next hook.
+    /// Whether a reconnect happened since the last call. A daemon that restarted after a crash
+    /// saved no states, so it may list an agent only after the agent's next hook.
     pub fn take_reconnected(&mut self) -> bool {
         std::mem::take(&mut self.reconnected)
     }

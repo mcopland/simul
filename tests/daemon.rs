@@ -538,3 +538,18 @@ fn sigterm_removes_the_daemons_tmux_hooks_and_socket() {
         h.daemon_log()
     );
 }
+
+#[test]
+fn a_restarted_daemon_keeps_each_agents_state_and_age() {
+    let mut h = Harness::new();
+    h.start_daemon();
+    let (kept, before) = h.finished_agent();
+    let (closed, _) = h.finished_agent();
+    // Ages are in whole milliseconds; a restored one must not move.
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(h.term_daemon().success());
+    h.tmux(&["kill-pane", "-t", &closed]);
+    h.start_daemon();
+    assert_eq!(h.record_of(&kept), Some(before), "{}", h.daemon_log());
+    assert_eq!(h.record_of(&closed), None);
+}

@@ -352,6 +352,26 @@ impl Harness {
             .map(|r| r["state"].as_str().unwrap().to_owned())
     }
 
+    /// A pane's `state` and `since_ms` as `ls --json` reports them.
+    pub fn record_of(&self, pane: &str) -> Option<(String, u64)> {
+        self.ls().into_iter().find(|r| r["pane"] == pane).map(|r| {
+            (
+                r["state"].as_str().unwrap().to_owned(),
+                r["since_ms"].as_u64().unwrap(),
+            )
+        })
+    }
+
+    /// A fake Claude pane whose turn finished while nobody looked: `done`. Returns the pane and
+    /// its record.
+    pub fn finished_agent(&self) -> (String, (String, u64)) {
+        let pane = self.fake_claude_pane("done");
+        self.hook_fixture(&pane, "Stop", "Stop");
+        self.wait_state(&pane, Some("done"));
+        let rec = self.record_of(&pane).unwrap();
+        (pane, rec)
+    }
+
     pub fn wait_state(&self, pane: &str, want: Option<&str>) {
         let mut last = None;
         let ok = poll(Duration::from_secs(5), || {

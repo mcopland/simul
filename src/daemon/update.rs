@@ -348,8 +348,11 @@ impl Daemon {
                 if let Err(e) = super::control_mode::reap(&self.control_child) {
                     log!("failed to reap the control client before restarting: {e}");
                 }
+                self.save_state();
                 let e = exec(&self.opts.exe, &version);
                 log!("{e:#}");
+                // This daemon goes on, so a later start must not take its old states.
+                self.drop_saved_state();
                 let next = self.updater.restart_failed();
                 self.follow(plugin, next);
             }
