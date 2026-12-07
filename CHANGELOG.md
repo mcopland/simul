@@ -8,7 +8,7 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 - `simul watch [--json]` prints each tracked agent, then one line per state change. With `--json`, each line is an event with `schema_version`, `event` (`snapshot`, `change`, or `removed`), `pane`, `session`, `window`, `agent`, `state`, `prev_state`, and `since`.
 - `simul wait <target> --state <states> [--timeout <duration>]` blocks until an agent reaches one of the states and prints it. It exits 124 on timeout and 3 if the pane closes or the agent exits.
-- `simul send <target> <text | --file PATH>` pastes a prompt as one message, presses Enter, and waits until the agent starts working. It refuses panes that are not agents, agents waiting on a prompt, and its own pane, unless `--force`.
+- `simul send <target> <text | --file PATH>` pastes a prompt as one message, presses Enter, and waits until the agent starts working. It refuses its own pane. Unless `--force`, it also refuses panes that are not agents and agents waiting on a prompt.
 - `simul read <target> [--lines N]` prints a pane's last lines, scrollback included.
 - Targets are a pane id (`%12`) or `session:window`, with the window as an index or a name.
 - `--tmux-socket PATH` works on every command. Outside tmux, without it, commands use tmux's default server.
@@ -17,7 +17,7 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 ### Changed
 
-- Agents keep their state and age when the daemon restarts, as on an update, a plugin reload, or `pkill -f 'simul daemon'`. Before, each agent came back as `unknown` with a new age, and an unseen `done` became `idle`. The daemon saves the states beside its socket, and only a daemon on the same tmux server takes them.
+- Agents keep their state and age when the daemon restarts, as on an update, a plugin reload, or `pkill -f 'simul daemon'`. Before, each agent came back as `unknown` with a new age, and an unseen `done` became `idle`. The daemon saves the states beside its socket, and only a daemon on the same tmux server takes them. The update to this version starts without saved states, because older daemons do not save them.
 
 ## [1.2.0] - 2026-12-01
 
