@@ -4,6 +4,8 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-07
+
 ### Added
 
 - `simul watch [--json]` prints each tracked agent, then one line per state change. With `--json`, each line is an event with `schema_version`, `event` (`snapshot`, `change`, or `removed`), `pane`, `session`, `window`, `agent`, `state`, `prev_state`, and `since`.
@@ -248,7 +250,8 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 - `simul.tmux` entry point that downloads the prebuilt binary matching `VERSION`.
 - Model and effort for each agent in `simul ls`.
 
-[Unreleased]: https://github.com/mcopland/simul/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/mcopland/simul/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/mcopland/simul/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/mcopland/simul/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/mcopland/simul/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/mcopland/simul/compare/v1.0.0...v1.1.0
