@@ -120,9 +120,9 @@ Record results here, sanitized, without work fixtures:
 
 ## Submit delay for `simul send`
 
-`simul send` pastes a prompt, waits `Agent::submit_delay()`, then sends Enter. Both agents start at 300 ms. Neither value is tested against a live session yet.
+`simul send` pastes a prompt, waits `Agent::submit_delay()`, then sends Enter. Both agents start at 300 ms.
 
-- [ ] Claude: the shortest delay at which Enter submits a 40-line pasted prompt, plus a margin
+- [x] Claude 2.1.337, tmux 3.8, 2026-12-06: at 300 ms, Enter submitted a 41-line pasted prompt as one message 5 times out of 5. Shorter delays are not tried.
 - [ ] Kiro: the same, at work
 
 ## Files

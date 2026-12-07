@@ -91,7 +91,7 @@ Goal: you and your agents can drive simul from scripts and prompts (from herdr a
 ### Agent skill
 
 - [x] `simul install-skill [claude | kiro]` installs a skill that teaches agents to use `wait`, `send`, and `read`, including a delegate-a-task workflow: start a worker, send a prompt, wait, read the result.
-- [ ] Test the skill from a Claude session with its sandbox on. If the sandbox blocks the daemon's socket, document the setting that lets it through.
+- [x] Test the skill from a Claude session with its sandbox on. If the sandbox blocks the daemon's socket, document the setting that lets it through. (On macOS it needs no setting.)
 
 ### Fixtures and docs
 

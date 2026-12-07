@@ -157,4 +157,4 @@ Kiro support for the skill comes from the [Kiro docs](https://kiro.dev/docs/skil
 
 ## Claude's sandbox
 
-With Claude's sandbox on, the agent's commands must reach two Unix sockets: the simul daemon socket and the tmux server socket. The setting that allows this is not tested yet. It goes here after the live test.
+With Claude's sandbox on, the agent's commands must reach two Unix sockets: the simul daemon socket and the tmux server socket. On macOS, Claude Code's sandbox lets them through with no extra setting. A lead session in auto mode ran the delegate workflow above on 2026-12-06, with Claude Code 2.1.337 and tmux 3.8. Linux is not tested.
