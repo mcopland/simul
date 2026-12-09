@@ -4,6 +4,10 @@ All notable changes to simul are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Changed
+
+- The pane you are in sits on a grey band across the sidebar, so it is easy to find. In the `status` view the band covers its place line too.
+
 ## [1.3.0] - 2026-12-07
 
 ### Added

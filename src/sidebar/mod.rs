@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line as TextLine, Span};
 use ratatui::widgets::Paragraph;
@@ -390,6 +390,10 @@ fn mark_color(mark: Mark) -> Color {
     }
 }
 
+/// The background of the pane you are in: a step above the terminal's near-black, so the row
+/// is easy to find while its text and state symbol keep their colors.
+const BAND: Color = Color::Rgb(0x2a, 0x2a, 0x30);
+
 /// Indents: window headers sit under their session, agents under their window.
 const WINDOW_INDENT: usize = 1;
 const AGENT_INDENT: usize = 3;
@@ -504,6 +508,17 @@ fn render(f: &mut Frame, view: &mut View) {
         rendered.into_iter().skip(view.offset).collect()
     };
     f.render_widget(Paragraph::new(body), list);
+    // The band fills the row past its text, which a span's style can't reach.
+    let banded = |line: &Line| {
+        tones.of(line) == Tone::Highlighted
+            && !matches!(line, Line::Session { .. } | Line::Window { .. })
+    };
+    for (y, line) in (list.y..list.bottom()).zip(lines.iter().skip(view.offset)) {
+        if banded(line) {
+            let row = Rect::new(list.x, y, list.width, 1);
+            f.buffer_mut().set_style(row, Style::new().bg(BAND));
+        }
+    }
 
     let footer_line = match &view.error {
         Some(err) => TextLine::from(Span::styled(err.clone(), Style::new().fg(Color::Red))),
@@ -611,6 +626,41 @@ mod tests {
                 "row {row} not bold"
             );
         }
+    }
+
+    /// The rows of `buf` that carry the band.
+    fn banded_rows(buf: &Buffer) -> Vec<u16> {
+        (0..buf.area.height)
+            .filter(|&y| buf[(0, y)].bg == BAND)
+            .collect()
+    }
+
+    #[test]
+    fn focused_pane_row_has_a_full_width_band() {
+        // Lines: a, 1:w, pane, b, 1:w, pane.
+        let buf = draw_in(Some("@a"));
+        assert_eq!(banded_rows(&buf), [2], "only the pane, not its headers");
+        for x in 0..buf.area.width {
+            assert_eq!(buf[(x, 2)].bg, BAND, "column {x}");
+        }
+        assert!(first_cell(&buf, 2).modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
+    fn status_view_bands_the_agent_and_its_place_line() {
+        let mut s = two_sessions();
+        s.panes.push(agent("%1", State::Working, "a"));
+        let mut view = view_of(s, Some("@a"));
+        view.app.mode = Mode::Status;
+        let buf = frame(&mut view, 8);
+        // Lines: the agent, its session and window.
+        assert_eq!(banded_rows(&buf), [0, 1]);
+        assert_eq!(buf[(3, 0)].fg, state_color(State::Working), "symbol color");
+    }
+
+    #[test]
+    fn no_band_without_a_focused_pane() {
+        assert!(banded_rows(&draw()).is_empty());
     }
 
     #[test]

@@ -127,7 +127,7 @@ Where a pane is reads like a starship prompt: in a git repo, the branch (or `HEA
 
 That is the `all` view; the footer switches to the `status` view, which lists only agents, without session or window headers, ordered `blocked`, `asking`, `failed`, `done`, `working`, `idle`, then `unknown`, and within a state, the one in it longest first. Under each agent it shows the session and window.
 
-Rows come in three tones. A pane where something runs (any agent, or a process running, open, or newly finished) is drawn at full color, and so are its window and session; a pane at a shell prompt, a window where nothing runs, and a session where nothing runs are dimmed. The pane you are in, the active pane of the sidebar's own window, is bold, with its window and session.
+Rows come in three tones. A pane where something runs (any agent, or a process running, open, or newly finished) is drawn at full color, and so are its window and session; a pane at a shell prompt, a window where nothing runs, and a session where nothing runs are dimmed. The pane you are in, the active pane of the sidebar's own window, is bold on a grey band across the sidebar, and its window and session are bold.
 
 Session names are in the bright gold of tmux's status-left, or a dim gold when nothing runs there; state symbols keep their colors.
 

@@ -610,6 +610,13 @@ fn focused_pane_is_bold_running_ones_normal_idle_ones_dim() {
         style_of(row, &place_of(&h, &mine)).is_some_and(|s| s.bold),
         "the agent under its window header is highlighted: {row:?}"
     );
+    let band = "48;2;42;42;48";
+    assert!(row.contains(band), "the agent row is banded: {row:?}");
+    let window_header = screen.lines().find(|l| l.contains("mine")).unwrap();
+    assert!(
+        !window_header.contains(band),
+        "its window header is not: {window_header:?}"
+    );
     let symbol = style_of(row, "\u{25d0}").unwrap();
     assert!(
         symbol.fg.is_some() && !symbol.muted(),
