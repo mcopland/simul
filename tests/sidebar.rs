@@ -1130,6 +1130,9 @@ const SIDEBAR_TITLE: &str = "simul-sidebar";
 /// What tmux-resurrect leaves where a sidebar was: a plain shell pane at the left of `window`,
 /// titled like a sidebar but without the `@simul-sidebar` tag. Returns its pane id.
 fn restored_slot(h: &Harness, window: &str) -> String {
+    // The full-height split on the left is the window's `{left}` pane, so one tmux invocation
+    // can title it and no reconcile sees it untitled; a title change wakes no reconcile.
+    let left = format!("{window}.{{left}}");
     let pane = h.tmux(&[
         "split-window",
         "-hbfd",
@@ -1142,8 +1145,14 @@ fn restored_slot(h: &Harness, window: &str) -> String {
         "-F",
         "#{pane_id}",
         "sh",
+        ";",
+        "select-pane",
+        "-t",
+        &left,
+        "-T",
+        SIDEBAR_TITLE,
     ]);
-    h.tmux(&["select-pane", "-t", &pane, "-T", SIDEBAR_TITLE]);
+    assert_eq!(pane_field(h, &pane, "#{pane_title}"), SIDEBAR_TITLE);
     pane
 }
 
